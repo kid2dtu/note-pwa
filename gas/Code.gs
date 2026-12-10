@@ -130,7 +130,7 @@ function doPost(e) {
       if (!check.ok) return jsonOut({ ok: false, error: check.error });
       return jsonOut({
         ok: true,
-        users: listAllUsersSummary(usersSheet, entriesSheet),
+        users: listAllUsersSummary(ss, usersSheet, entriesSheet),
       });
     }
 
@@ -221,7 +221,7 @@ function doPost(e) {
 
     if (action === 'load') {
       const meta = readUserTemplate(metaSheet, username);
-      const entryData = readUserEntries(entriesSheet, username);
+      const entryData = readUserEntries(ss, entriesSheet, username);
       return jsonOut({
         ok: true,
         username: username,
@@ -242,9 +242,10 @@ function doPost(e) {
         return jsonOut({ ok: false, error: 'Tanggal wajib diisi.' });
       }
       upsertUserEntry(
+        ss,
         entriesSheet,
         username,
-        String(body.date),
+        String(body.date).trim(),
         body.entry || {},
         Number(body.updatedAt) || Date.now()
       );
@@ -254,7 +255,7 @@ function doPost(e) {
     if (action === 'save_all') {
       const ts = Number(body.updatedAt) || Date.now();
       writeUserTemplate(metaSheet, username, body.template, ts);
-      replaceAllUserEntries(entriesSheet, username, body.entries || {}, ts);
+      replaceAllUserEntries(ss, entriesSheet, username, body.entries || {}, ts);
       return jsonOut({ ok: true });
     }
 
@@ -285,15 +286,33 @@ function resetUserPin(targetUsername, newPin) {
   updateUserPin(usersSheet, user.rowIndex, cleanPin);
 }
 
-function listAllUsersSummary(usersSheet, entriesSheet) {
+function normalizeSheetDate(val, tz) {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, tz, 'yyyy-MM-dd');
+  }
+  const s = String(val || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (s) {
+    const parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) {
+      return Utilities.formatDate(parsed, tz, 'yyyy-MM-dd');
+    }
+  }
+  return s;
+}
+
+function listAllUsersSummary(ss, usersSheet, entriesSheet) {
+  const tz = ss.getSpreadsheetTimeZone();
   const userRows = usersSheet.getDataRange().getValues();
   const entryRows = entriesSheet.getDataRange().getValues();
-  const counts = {};
+  const uniqueDatesByUser = {};
 
   for (let i = 1; i < entryRows.length; i++) {
     const uname = String(entryRows[i][0] || '').trim().toLowerCase();
-    if (!uname) continue;
-    counts[uname] = (counts[uname] || 0) + 1;
+    const dateStr = normalizeSheetDate(entryRows[i][1], tz);
+    if (!uname || !dateStr) continue;
+    if (!uniqueDatesByUser[uname]) uniqueDatesByUser[uname] = {};
+    uniqueDatesByUser[uname][dateStr] = true;
   }
 
   const result = [];
@@ -303,7 +322,7 @@ function listAllUsersSummary(usersSheet, entriesSheet) {
     result.push({
       username: uname,
       createdAt: Number(userRows[i][3]) || 0,
-      entryDays: counts[uname] || 0,
+      entryDays: uniqueDatesByUser[uname] ? Object.keys(uniqueDatesByUser[uname]).length : 0,
     });
   }
   return result;
@@ -445,48 +464,69 @@ function writeUserTemplate(sheet, username, template, updatedAt) {
   sheet.appendRow([username, 'template', payload, updatedAt]);
 }
 
-function readUserEntries(sheet, username) {
+function readUserEntries(ss, sheet, username) {
+  const tz = ss.getSpreadsheetTimeZone();
   const rows = sheet.getDataRange().getValues();
   const entries = {};
   const entriesUpdatedAt = {};
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0] || '').trim().toLowerCase() !== username) continue;
-    const date = String(rows[i][1] || '').trim();
+    const date = normalizeSheetDate(rows[i][1], tz);
     if (!date) continue;
+    const ts = Number(rows[i][3]) || 0;
+    // Jika ada baris duplikat dari versi lama, selalu ambil yang timestamp-nya paling baru
+    if (entriesUpdatedAt[date] !== undefined && ts < entriesUpdatedAt[date]) {
+      continue;
+    }
     entries[date] = rows[i][2] ? JSON.parse(rows[i][2]) : {};
-    entriesUpdatedAt[date] = Number(rows[i][3]) || 0;
+    entriesUpdatedAt[date] = ts;
   }
   return { entries: entries, entriesUpdatedAt: entriesUpdatedAt };
 }
 
-function upsertUserEntry(sheet, username, date, entry, updatedAt) {
+function upsertUserEntry(ss, sheet, username, date, entry, updatedAt) {
+  const tz = ss.getSpreadsheetTimeZone();
   const rows = sheet.getDataRange().getValues();
   const payload = JSON.stringify(entry || {});
+  const matchingRowIndices = [];
+
   for (let i = 1; i < rows.length; i++) {
     if (
       String(rows[i][0] || '').trim().toLowerCase() === username &&
-      String(rows[i][1] || '').trim() === date
+      normalizeSheetDate(rows[i][1], tz) === date
     ) {
-      sheet.getRange(i + 1, 3, 1, 2).setValues([[payload, updatedAt]]);
-      return;
+      matchingRowIndices.push(i + 1);
     }
   }
-  sheet.appendRow([username, date, payload, updatedAt]);
+
+  if (matchingRowIndices.length > 0) {
+    // Perbarui baris pertama (paksa tanggal jadi teks murni dengan apostrof)
+    sheet.getRange(matchingRowIndices[0], 2, 1, 3).setValues([["'" + date, payload, updatedAt]]);
+    // Hapus baris duplikat lama (dari bawah ke atas) jika ada
+    for (let j = matchingRowIndices.length - 1; j >= 1; j--) {
+      sheet.deleteRow(matchingRowIndices[j]);
+    }
+    return;
+  }
+
+  sheet.appendRow([username, "'" + date, payload, updatedAt]);
 }
 
-function replaceAllUserEntries(sheet, username, entriesObj, updatedAt) {
+function replaceAllUserEntries(ss, sheet, username, entriesObj, updatedAt) {
+  const tz = ss.getSpreadsheetTimeZone();
   const rows = sheet.getDataRange().getValues();
   const keptRows = [];
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0] || '').trim().toLowerCase() !== username) {
-      keptRows.push(rows[i]);
+      const normalizedOtherDate = normalizeSheetDate(rows[i][1], tz);
+      keptRows.push([rows[i][0], "'" + normalizedOtherDate, rows[i][2], rows[i][3]]);
     }
   }
 
   const dates = Object.keys(entriesObj).sort();
   for (let i = 0; i < dates.length; i++) {
     const d = dates[i];
-    keptRows.push([username, d, JSON.stringify(entriesObj[d] || {}), updatedAt]);
+    keptRows.push([username, "'" + d, JSON.stringify(entriesObj[d] || {}), updatedAt]);
   }
 
   sheet.clearContents();
