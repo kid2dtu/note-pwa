@@ -1,27 +1,116 @@
 /**
- * Backend Google Apps Script (Multi-User) untuk PWA Catatan Tabel Harian
+ * Backend Google Apps Script (Multi-User + Admin Terproteksi) untuk PWA Catatan Tabel Harian
  *
- * Setiap pengguna memiliki Nama Pengguna (username) + PIN sendiri.
- * Seluruh kerangka tabel & catatan setiap pengguna disimpan terpisah
- * di dalam 1 Google Sheets yang sama (3 tab otomatis: Users, Meta, Entries).
+ * Tab otomatis di Google Sheets: Users, Meta, Entries.
  *
- * Cara pasang / update:
- * 1. Buka Google Sheets -> Extensions -> Apps Script.
- * 2. Ganti seluruh isi Code.gs dengan kode ini lalu Save.
- * 3. Jika sudah pernah deploy:
- *    Klik Deploy -> Manage deployments -> ikon Pensil (Edit) -> Version: New version -> Deploy
+ * Cara update bila sudah pernah deploy:
+ * 1. Tempel kode ini ke Code.gs lalu Save (Ctrl+S).
+ * 2. Klik Deploy -> Manage deployments -> ikon Pensil (Edit) -> Version: New version -> Deploy
  *    (agar URL /exec tetap sama).
- *    Jika belum pernah deploy:
- *    Deploy -> New deployment -> Web app (Execute as: Me, Who has access: Anyone).
  *
- * Reset PIN pengguna (jika ada yang lupa):
- * Jalankan resetUserPin('namauser', '1234') dari editor Apps Script.
+ * Cara menyetel Sandi Admin (wajib 1x sebelum memakai halaman Admin web):
+ * - Refresh Google Sheets -> klik menu atas "Admin Catatan" -> "Atur Sandi Panel Admin", ATAU
+ * - Jalankan fungsi setAdminSecret('SandiRahasiaMinimal6Karakter') dari editor Apps Script.
  */
 
 const SHEET_USERS = 'Users';
 const SHEET_META = 'Meta';
 const SHEET_ENTRIES = 'Entries';
+const PROP_ADMIN_SALT = 'CATATAN_ADMIN_SALT';
+const PROP_ADMIN_HASH = 'CATATAN_ADMIN_HASH';
 const MIN_PIN_LENGTH = 4;
+const MIN_ADMIN_SECRET_LENGTH = 6;
+
+/** Menambahkan menu khusus pemilik langsung di bar atas Google Sheets */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Admin Catatan')
+    .addItem('Reset PIN Pengguna...', 'menuResetUserPin')
+    .addItem('Atur / Ganti Sandi Panel Admin...', 'menuSetAdminSecret')
+    .addToUi();
+}
+
+function menuResetUserPin() {
+  const ui = SpreadsheetApp.getUi();
+  const userResp = ui.prompt(
+    'Reset PIN Pengguna',
+    'Masukkan Nama Pengguna (username) yang ingin direset PIN-nya:',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (userResp.getSelectedButton() !== ui.Button.OK) return;
+
+  const pinResp = ui.prompt(
+    'PIN Baru',
+    'Masukkan PIN baru (minimal ' + MIN_PIN_LENGTH + ' karakter):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (pinResp.getSelectedButton() !== ui.Button.OK) return;
+
+  try {
+    resetUserPin(userResp.getResponseText(), pinResp.getResponseText());
+    ui.alert('Berhasil', 'PIN pengguna berhasil direset. Catatan pengguna tetap utuh.', ui.ButtonSet.OK);
+  } catch (err) {
+    ui.alert('Gagal', String((err && err.message) || err), ui.ButtonSet.OK);
+  }
+}
+
+function menuSetAdminSecret() {
+  const ui = SpreadsheetApp.getUi();
+  const resp = ui.prompt(
+    'Sandi Panel Admin',
+    'Masukkan Sandi Panel Admin (minimal ' + MIN_ADMIN_SECRET_LENGTH + ' karakter):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (resp.getSelectedButton() !== ui.Button.OK) return;
+
+  try {
+    setAdminSecret(resp.getResponseText());
+    ui.alert(
+      'Berhasil',
+      'Sandi Panel Admin berhasil disimpan (ter-hash SHA-256 di Script Properties).',
+      ui.ButtonSet.OK
+    );
+  } catch (err) {
+    ui.alert('Gagal', String((err && err.message) || err), ui.ButtonSet.OK);
+  }
+}
+
+/**
+ * Jalankan sekali dari editor Apps Script atau lewat menu "Admin Catatan" di Sheets
+ * untuk mengatur / mengganti Sandi Panel Admin.
+ */
+function setAdminSecret(secret) {
+  const clean = String(secret || '').trim();
+  if (clean.length < MIN_ADMIN_SECRET_LENGTH) {
+    throw new Error('Sandi Panel Admin minimal ' + MIN_ADMIN_SECRET_LENGTH + ' karakter.');
+  }
+  const props = PropertiesService.getScriptProperties();
+  const salt = Utilities.getUuid();
+  const hash = hashPin(salt, clean);
+  props.setProperties({
+    [PROP_ADMIN_SALT]: salt,
+    [PROP_ADMIN_HASH]: hash,
+  });
+}
+
+function verifyAdminSecret(secret) {
+  const clean = String(secret || '').trim();
+  const props = PropertiesService.getScriptProperties();
+  const savedSalt = props.getProperty(PROP_ADMIN_SALT);
+  const savedHash = props.getProperty(PROP_ADMIN_HASH);
+
+  if (!savedSalt || !savedHash) {
+    return {
+      ok: false,
+      error:
+        'Sandi Admin belum diatur. Buka Google Sheets -> menu "Admin Catatan" -> "Atur Sandi Panel Admin" terlebih dahulu.',
+    };
+  }
+  if (!clean || hashPin(savedSalt, clean) !== savedHash) {
+    return { ok: false, error: 'Akses ditolak. Sandi Admin salah.' };
+  }
+  return { ok: true };
+}
 
 function doPost(e) {
   const lock = LockService.getScriptLock();
@@ -29,6 +118,57 @@ function doPost(e) {
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     const action = String(body.action || '');
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const usersSheet = getOrCreateSheet(ss, SHEET_USERS, ['username', 'pinSalt', 'pinHash', 'createdAt']);
+    const metaSheet = getOrCreateSheet(ss, SHEET_META, ['username', 'key', 'value', 'updatedAt']);
+    const entriesSheet = getOrCreateSheet(ss, SHEET_ENTRIES, ['username', 'date', 'entry', 'updatedAt']);
+
+    // --- Endpoint Khusus Admin (terproteksi Sandi Admin di Script Properties) ---
+    if (action === 'admin_list_users') {
+      const check = verifyAdminSecret(body.adminSecret);
+      if (!check.ok) return jsonOut({ ok: false, error: check.error });
+      return jsonOut({
+        ok: true,
+        users: listAllUsersSummary(usersSheet, entriesSheet),
+      });
+    }
+
+    if (action === 'admin_reset_pin') {
+      const check = verifyAdminSecret(body.adminSecret);
+      if (!check.ok) return jsonOut({ ok: false, error: check.error });
+      const targetUsername = normalizeUsername(body.targetUsername);
+      const newPin = String(body.newPin || '').trim();
+      if (!targetUsername) {
+        return jsonOut({ ok: false, error: 'Nama pengguna tidak valid.' });
+      }
+      if (newPin.length < MIN_PIN_LENGTH) {
+        return jsonOut({ ok: false, error: 'PIN baru minimal ' + MIN_PIN_LENGTH + ' karakter.' });
+      }
+      const user = findUser(usersSheet, targetUsername);
+      if (!user) {
+        return jsonOut({ ok: false, error: 'Pengguna "' + targetUsername + '" tidak ditemukan.' });
+      }
+      updateUserPin(usersSheet, user.rowIndex, newPin);
+      return jsonOut({ ok: true });
+    }
+
+    if (action === 'admin_delete_user') {
+      const check = verifyAdminSecret(body.adminSecret);
+      if (!check.ok) return jsonOut({ ok: false, error: check.error });
+      const targetUsername = normalizeUsername(body.targetUsername);
+      if (!targetUsername) {
+        return jsonOut({ ok: false, error: 'Nama pengguna tidak valid.' });
+      }
+      const user = findUser(usersSheet, targetUsername);
+      if (!user) {
+        return jsonOut({ ok: false, error: 'Pengguna "' + targetUsername + '" tidak ditemukan.' });
+      }
+      deleteUserCompletely(usersSheet, metaSheet, entriesSheet, targetUsername);
+      return jsonOut({ ok: true });
+    }
+
+    // --- Endpoint Pengguna Reguler ---
     const username = normalizeUsername(body.username);
     const pin = String(body.pin || '').trim();
 
@@ -45,11 +185,6 @@ function doPost(e) {
         error: 'PIN minimal ' + MIN_PIN_LENGTH + ' karakter.',
       });
     }
-
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const usersSheet = getOrCreateSheet(ss, SHEET_USERS, ['username', 'pinSalt', 'pinHash', 'createdAt']);
-    const metaSheet = getOrCreateSheet(ss, SHEET_META, ['username', 'key', 'value', 'updatedAt']);
-    const entriesSheet = getOrCreateSheet(ss, SHEET_ENTRIES, ['username', 'date', 'entry', 'updatedAt']);
 
     if (action === 'register') {
       const existing = findUser(usersSheet, username);
@@ -133,7 +268,7 @@ function doPost(e) {
 
 /**
  * Helper admin di editor Apps Script jika ada pengguna yang lupa PIN.
- * Contoh panggil: resetUserPin('budi', '1234')
+ * Contoh: resetUserPin('budi', '1234')
  */
 function resetUserPin(targetUsername, newPin) {
   const uname = normalizeUsername(targetUsername);
@@ -148,6 +283,51 @@ function resetUserPin(targetUsername, newPin) {
     throw new Error('Pengguna "' + uname + '" tidak ditemukan.');
   }
   updateUserPin(usersSheet, user.rowIndex, cleanPin);
+}
+
+function listAllUsersSummary(usersSheet, entriesSheet) {
+  const userRows = usersSheet.getDataRange().getValues();
+  const entryRows = entriesSheet.getDataRange().getValues();
+  const counts = {};
+
+  for (let i = 1; i < entryRows.length; i++) {
+    const uname = String(entryRows[i][0] || '').trim().toLowerCase();
+    if (!uname) continue;
+    counts[uname] = (counts[uname] || 0) + 1;
+  }
+
+  const result = [];
+  for (let i = 1; i < userRows.length; i++) {
+    const uname = String(userRows[i][0] || '').trim().toLowerCase();
+    if (!uname) continue;
+    result.push({
+      username: uname,
+      createdAt: Number(userRows[i][3]) || 0,
+      entryDays: counts[uname] || 0,
+    });
+  }
+  return result;
+}
+
+function deleteUserCompletely(usersSheet, metaSheet, entriesSheet, targetUsername) {
+  removeRowsByFirstCol(usersSheet, targetUsername, ['username', 'pinSalt', 'pinHash', 'createdAt']);
+  removeRowsByFirstCol(metaSheet, targetUsername, ['username', 'key', 'value', 'updatedAt']);
+  removeRowsByFirstCol(entriesSheet, targetUsername, ['username', 'date', 'entry', 'updatedAt']);
+}
+
+function removeRowsByFirstCol(sheet, targetUsername, headers) {
+  const rows = sheet.getDataRange().getValues();
+  const kept = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim().toLowerCase() !== targetUsername) {
+      kept.push(rows[i]);
+    }
+  }
+  sheet.clearContents();
+  sheet.appendRow(headers);
+  if (kept.length > 0) {
+    sheet.getRange(2, 1, kept.length, headers.length).setValues(kept);
+  }
 }
 
 function normalizeUsername(raw) {
@@ -220,7 +400,6 @@ function getOrCreateSheet(ss, name, headers) {
     sheet.appendRow(headers);
     return sheet;
   }
-  // Migrasi otomatis bila header lama belum punya kolom 'username'
   const lastCol = sheet.getLastColumn();
   if (lastCol === 0) {
     sheet.appendRow(headers);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppDataState,
   BackupPayload,
@@ -48,6 +48,13 @@ import { ExportModal } from './components/ExportModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { Toast, type ToastMessage } from './components/Toast';
 
+const AdminPanel = lazy(() => import('./components/AdminPanel'));
+
+function isAdminPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.pathname.replace(/\/+$/, '') === '/akuadmin';
+}
+
 type ConfirmDialogState =
   | { type: 'delete-col'; id: string; label: string }
   | { type: 'delete-row'; id: string; label: string }
@@ -81,6 +88,24 @@ function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
 }
 
 export default function App() {
+  if (isAdminPath()) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-[100dvh] items-center justify-center bg-slate-900 text-sm text-slate-300">
+            Memuat...
+          </div>
+        }
+      >
+        <AdminPanel />
+      </Suspense>
+    );
+  }
+
+  return <MainApp />;
+}
+
+function MainApp() {
   const [cloudConfig, setCloudConfig] = useState<CloudConfig | null>(() => loadCloudConfig());
   const [offlineMode, setOfflineMode] = useState<boolean>(() => loadOfflineModeFlag());
   const [dataState, setDataState] = useState<AppDataState>(() => loadInitialAppData());

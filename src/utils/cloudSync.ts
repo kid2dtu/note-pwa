@@ -170,6 +170,53 @@ export async function cloudChangePin(
   });
 }
 
+export interface AdminUserSummary {
+  username: string;
+  createdAt: number;
+  entryDays: number;
+}
+
+interface AdminListResponse extends CloudSaveResponse {
+  users?: AdminUserSummary[];
+}
+
+export async function adminListUsers(
+  url: string,
+  adminSecret: string
+): Promise<AdminUserSummary[]> {
+  const resp = await postGas<AdminListResponse>(url, {
+    action: 'admin_list_users',
+    adminSecret,
+  });
+  return Array.isArray(resp.users) ? resp.users : [];
+}
+
+export async function adminResetUserPin(
+  url: string,
+  adminSecret: string,
+  targetUsername: string,
+  newPin: string
+): Promise<CloudSaveResponse> {
+  return postGas<CloudSaveResponse>(url, {
+    action: 'admin_reset_pin',
+    adminSecret,
+    targetUsername: normalizeUsername(targetUsername),
+    newPin,
+  });
+}
+
+export async function adminDeleteUser(
+  url: string,
+  adminSecret: string,
+  targetUsername: string
+): Promise<CloudSaveResponse> {
+  return postGas<CloudSaveResponse>(url, {
+    action: 'admin_delete_user',
+    adminSecret,
+    targetUsername: normalizeUsername(targetUsername),
+  });
+}
+
 export interface MergeResult {
   merged: AppDataState;
   cloudIsEmpty: boolean;
