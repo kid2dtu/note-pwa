@@ -80,6 +80,22 @@ function ActiveCellEditor({ value, onChange, ariaLabel }: ActiveCellEditorProps)
   );
 }
 
+/** Hitung panjang baris teks terpanjang (mengabaikan baris baru) */
+function getMaxLineLength(text: string): number {
+  if (!text) return 0;
+  let max = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (line.length > max) max = line.length;
+  }
+  return max;
+}
+
+/** Hitung lebar piksel ideal kolom agar pas dengan isi tapi tetap nyaman di HP */
+function computeColumnWidthPx(maxChars: number, minPx: number, maxPx: number): number {
+  const estimated = Math.round(maxChars * 8.6 + 34);
+  return Math.max(minPx, Math.min(maxPx, estimated));
+}
+
 /** Cek apakah teks rumus sedang menunggu referensi sel (berakhir operator / kurung buka / koma / titik dua) */
 function isWaitingForCellRef(raw: string): boolean {
   if (!isFormulaText(raw)) return false;
@@ -125,6 +141,36 @@ export function NoteTable({
     () => evaluateTableFormulas(template, entry),
     [template, entry]
   );
+
+  // Hitung lebar otomatis kolom pertama & setiap kolom data mengikuti isi terpanjang
+  const { firstColWidth, dataColWidths } = useMemo(() => {
+    let maxRowChars = 8; // "Item"
+    for (const { row } of visibleRows) {
+      maxRowChars = Math.max(maxRowChars, getMaxLineLength(row.label || 'Tanpa Nama'));
+    }
+    const firstMin = isLocked ? 104 : 152;
+    const firstMax = isLocked ? 210 : 230;
+    const computedFirst = computeColumnWidthPx(maxRowChars + 3, firstMin, firstMax);
+
+    const colMin = isLocked ? 92 : 156;
+    const colMax = 340;
+    const computedCols = template.columns.map((col) => {
+      let maxChars = getMaxLineLength(col.label || 'Kolom') + 3;
+      for (const { row } of visibleRows) {
+        const key = makeCellKey(row.id, col.id);
+        const evalCell = evaluatedMap.get(key);
+        const isEditingThis =
+          activeCell?.rowId === row.id && activeCell?.colId === col.id;
+        const textToMeasure = isEditingThis
+          ? evalCell?.raw ?? ''
+          : evalCell?.display ?? '';
+        maxChars = Math.max(maxChars, getMaxLineLength(textToMeasure));
+      }
+      return computeColumnWidthPx(maxChars, colMin, colMax);
+    });
+
+    return { firstColWidth: computedFirst, dataColWidths: computedCols };
+  }, [activeCell, evaluatedMap, isLocked, template.columns, visibleRows]);
 
   // State drag-and-drop sentuh & mouse (Pointer Events) untuk baris & kolom
   const [dragState, setDragState] = useState<{
@@ -236,12 +282,26 @@ export function NoteTable({
           </div>
         ) : (
           <table className="w-max min-w-full border-separate border-spacing-0 bg-white">
+            <colgroup>
+              <col style={{ width: `${firstColWidth}px`, minWidth: `${firstColWidth}px` }} />
+              {template.columns.map((col, idx) => (
+                <col
+                  key={col.id}
+                  style={{
+                    width: `${dataColWidths[idx]}px`,
+                    minWidth: `${dataColWidths[idx]}px`,
+                  }}
+                />
+              ))}
+              {!isLocked && <col style={{ width: '104px', minWidth: '104px' }} />}
+            </colgroup>
             <thead>
               <tr>
                 {/* Sel Pojok Kiri Atas: terkunci atas & kiri dengan z-index tertinggi */}
                 <th
                   scope="col"
-                  className="sticky left-0 top-0 z-30 w-[136px] min-w-[136px] max-w-[175px] border-b-2 border-r-2 border-slate-300 bg-teal-800 px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wide text-white shadow-[2px_2px_6px_-2px_rgba(15,23,42,0.18)] sm:w-[180px] sm:min-w-[180px]"
+                  style={{ width: `${firstColWidth}px`, minWidth: `${firstColWidth}px`, maxWidth: `${firstColWidth}px` }}
+                  className="sticky left-0 top-0 z-30 border-b-2 border-r-2 border-slate-300 bg-teal-800 px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wide text-white shadow-[2px_2px_6px_-2px_rgba(15,23,42,0.18)]"
                 >
                   Item / Baris
                 </th>
@@ -249,6 +309,7 @@ export function NoteTable({
                 {/* Baris Header: menempel di atas */}
                 {template.columns.map((col, colIdx) => {
                   const colLetter = colIndexToLetter(colIdx);
+                  const colW = dataColWidths[colIdx];
                   const isDraggingThis =
                     dragState?.axis === 'col' && dragState.fromIndex === colIdx;
                   const isDropTarget =
@@ -261,7 +322,8 @@ export function NoteTable({
                       key={col.id}
                       scope="col"
                       data-col-idx={colIdx}
-                      className={`sticky top-0 z-20 min-w-[160px] max-w-[260px] border-b-2 border-r border-slate-300 p-0 text-left align-middle text-xs font-bold text-white shadow-[0_2px_4px_-2px_rgba(15,23,42,0.15)] transition-colors sm:min-w-[195px] ${
+                      style={{ width: `${colW}px`, minWidth: `${colW}px`, maxWidth: '340px' }}
+                      className={`sticky top-0 z-20 border-b-2 border-r border-slate-300 p-0 text-left align-middle text-xs font-bold text-white shadow-[0_2px_4px_-2px_rgba(15,23,42,0.15)] transition-colors ${
                         isDropTarget
                           ? 'bg-amber-600'
                           : isDraggingThis
@@ -405,7 +467,12 @@ export function NoteTable({
                       {/* Kolom Pertama: menempel di kiri */}
                       <th
                         scope="row"
-                        className={`sticky left-0 z-10 w-[136px] min-w-[136px] max-w-[175px] border-b border-r-2 border-slate-300 p-0 text-left align-top shadow-[2px_0_5px_-2px_rgba(15,23,42,0.1)] transition-colors sm:w-[180px] sm:min-w-[180px] ${
+                        style={{
+                          width: `${firstColWidth}px`,
+                          minWidth: `${firstColWidth}px`,
+                          maxWidth: `${firstColWidth}px`,
+                        }}
+                        className={`sticky left-0 z-10 border-b border-r-2 border-slate-300 p-0 text-left align-top shadow-[2px_0_5px_-2px_rgba(15,23,42,0.1)] transition-colors ${
                           isDropRow ? 'bg-amber-200' : stickyStripe
                         }`}
                       >
@@ -511,12 +578,14 @@ export function NoteTable({
                         const isSelected =
                           activeCell?.rowId === row.id && activeCell?.colId === col.id;
 
+                        const colW = dataColWidths[colIdx];
                         return (
                           <td
                             key={col.id}
                             data-col-idx={colIdx}
+                            style={{ width: `${colW}px`, minWidth: `${colW}px`, maxWidth: '340px' }}
                             onClick={() => handleCellTap(row.id, col.id, rowIdx, colIdx)}
-                            className={`relative min-w-[160px] max-w-[260px] cursor-text border-b border-r border-slate-200 p-0 align-top transition-colors sm:min-w-[195px] ${
+                            className={`relative cursor-text border-b border-r border-slate-200 p-0 align-top transition-colors ${
                               colorPreset.bgClass
                             } ${
                               isSelected ? 'ring-2 ring-inset ring-teal-600' : ''

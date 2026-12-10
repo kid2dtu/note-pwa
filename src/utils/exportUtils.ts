@@ -101,7 +101,17 @@ export async function buildExcelBlob(
   for (const date of dates) {
     const matrix = buildExcelMatrix(template, entries[date]);
     const ws = XLSX.utils.aoa_to_sheet(matrix);
-    ws['!cols'] = [{ wch: 22 }, ...template.columns.map(() => ({ wch: 24 }))];
+    const colCount = template.columns.length + 1;
+    ws['!cols'] = Array.from({ length: colCount }, (_, colIdx) => {
+      let maxLen = 10;
+      for (const row of matrix) {
+        const text = String(row[colIdx] ?? '');
+        for (const line of text.split(/\r?\n/)) {
+          if (line.length > maxLen) maxLen = line.length;
+        }
+      }
+      return { wch: Math.min(48, maxLen + 4) };
+    });
     const sheetName = sanitizeSheetName(date, usedNames);
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
   }
