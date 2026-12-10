@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   GripVertical,
   LockOpen,
   Plus,
@@ -31,7 +32,12 @@ interface NoteTableProps {
   isLocked: boolean;
   searchQuery: string;
   activeCell: ActiveCellCoord | null;
+  multiSelectMode: boolean;
+  selectedCellKeys: Set<string>;
   onSelectCell: (coord: ActiveCellCoord | null) => void;
+  onStartMultiSelect: (coord: ActiveCellCoord) => void;
+  onToggleSelectCell: (coord: ActiveCellCoord) => void;
+  onSelectRangeTo: (coord: ActiveCellCoord) => void;
   onCellChange: (rowId: string, colId: string, value: string) => void;
   onColumnLabelChange: (colId: string, label: string) => void;
   onRowLabelChange: (rowId: string, label: string) => void;
@@ -108,7 +114,12 @@ export function NoteTable({
   isLocked,
   searchQuery,
   activeCell,
+  multiSelectMode,
+  selectedCellKeys,
   onSelectCell,
+  onStartMultiSelect,
+  onToggleSelectCell,
+  onSelectRangeTo,
   onCellChange,
   onColumnLabelChange,
   onRowLabelChange,
@@ -222,7 +233,82 @@ export function NoteTable({
     };
   }, [dragState !== null, onMoveColumn, onMoveRow]);
 
-  const handleCellTap = (rowId: string, colId: string, rowIdx: number, colIdx: number) => {
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => cancelLongPress();
+  }, []);
+
+  const handleCellPointerDown = (
+    e: React.PointerEvent<HTMLTableCellElement>,
+    rowId: string,
+    colId: string
+  ) => {
+    if (multiSelectMode) return;
+    if (e.pointerType !== 'touch' && e.button !== 0) return;
+    cancelLongPress();
+    longPressOriginRef.current = { x: e.clientX, y: e.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      suppressNextClickRef.current = true;
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(15);
+      }
+      onStartMultiSelect({ rowId, colId });
+      longPressTimerRef.current = null;
+    }, 420);
+  };
+
+  const handleCellPointerMove = (e: React.PointerEvent<HTMLTableCellElement>) => {
+    const origin = longPressOriginRef.current;
+    if (!origin) return;
+    if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) {
+      cancelLongPress();
+    }
+  };
+
+  const handleCellTap = (
+    e: React.MouseEvent<HTMLTableCellElement>,
+    rowId: string,
+    colId: string,
+    rowIdx: number,
+    colIdx: number
+  ) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+
+    if (e.shiftKey && (activeCell || multiSelectMode)) {
+      e.preventDefault();
+      onSelectRangeTo({ rowId, colId });
+      return;
+    }
+
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if (!multiSelectMode) {
+        onStartMultiSelect({ rowId, colId });
+      } else {
+        onToggleSelectCell({ rowId, colId });
+      }
+      return;
+    }
+
+    if (multiSelectMode) {
+      onToggleSelectCell({ rowId, colId });
+      return;
+    }
+
     if (activeCell && (activeCell.rowId !== rowId || activeCell.colId !== colId)) {
       const activeKey = makeCellKey(activeCell.rowId, activeCell.colId);
       const activeRaw = entry[activeKey] ?? '';
@@ -576,7 +662,11 @@ export function NoteTable({
                         const isFormula = Boolean(evalCell?.isFormula);
                         const isError = Boolean(evalCell?.isError);
                         const isSelected =
-                          activeCell?.rowId === row.id && activeCell?.colId === col.id;
+                          !multiSelectMode &&
+                          activeCell?.rowId === row.id &&
+                          activeCell?.colId === col.id;
+                        const isMultiSelected =
+                          multiSelectMode && selectedCellKeys.has(cellKey);
 
                         const colW = dataColWidths[colIdx];
                         return (
@@ -584,14 +674,31 @@ export function NoteTable({
                             key={col.id}
                             data-col-idx={colIdx}
                             style={{ width: `${colW}px`, minWidth: `${colW}px`, maxWidth: '340px' }}
-                            onClick={() => handleCellTap(row.id, col.id, rowIdx, colIdx)}
-                            className={`relative cursor-text border-b border-r border-slate-200 p-0 align-top transition-colors ${
-                              colorPreset.bgClass
+                            onPointerDown={(e) => handleCellPointerDown(e, row.id, col.id)}
+                            onPointerMove={handleCellPointerMove}
+                            onPointerUp={cancelLongPress}
+                            onPointerCancel={cancelLongPress}
+                            onClick={(e) => handleCellTap(e, row.id, col.id, rowIdx, colIdx)}
+                            className={`relative border-b border-r border-slate-200 p-0 align-top transition-colors ${
+                              multiSelectMode ? 'cursor-pointer select-none' : 'cursor-text'
                             } ${
-                              isSelected ? 'ring-2 ring-inset ring-teal-600' : ''
+                              isMultiSelected
+                                ? 'bg-sky-100/90 ring-2 ring-inset ring-sky-600'
+                                : `${colorPreset.bgClass} ${
+                                    isSelected ? 'ring-2 ring-inset ring-teal-600' : ''
+                                  }`
                             }`}
                           >
-                            {isFormula && !isSelected && (
+                            {isMultiSelected && (
+                              <span
+                                className="pointer-events-none absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-sky-600 text-white shadow-2xs"
+                                aria-label="Sel dipilih"
+                              >
+                                <Check className="h-2.5 w-2.5 stroke-[3]" />
+                              </span>
+                            )}
+
+                            {isFormula && !isSelected && !isMultiSelected && (
                               <span
                                 className="pointer-events-none absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-teal-600/70"
                                 title={`Rumus: ${rawVal}`}

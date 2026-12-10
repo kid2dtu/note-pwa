@@ -40,7 +40,7 @@ import {
 import { parseBackupFile } from './utils/exportUtils';
 import { LoginScreen } from './components/LoginScreen';
 import { TopBar } from './components/TopBar';
-import { CellToolbar } from './components/CellToolbar';
+import { CellToolbar, MultiSelectToolbar } from './components/CellToolbar';
 import { NoteTable, type ActiveCellCoord } from './components/NoteTable';
 import { DatePickerModal } from './components/DatePickerModal';
 import { CloudModal } from './components/CloudModal';
@@ -65,6 +65,17 @@ type ConfirmDialogState =
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+interface CopiedCellItem {
+  dRow: number;
+  dCol: number;
+  rawValue: string;
+  colorId: string;
+}
+
+interface CopiedCellBlock {
+  items: CopiedCellItem[];
 }
 
 const SYNC_DEBOUNCE_MS = 1500;
@@ -113,6 +124,10 @@ function MainApp() {
   const [isLocked, setIsLocked] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeCell, setActiveCell] = useState<ActiveCellCoord | null>(null);
+  const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
+  const [selectedCellKeys, setSelectedCellKeys] = useState<Set<string>>(() => new Set());
+  const [selectionAnchor, setSelectionAnchor] = useState<ActiveCellCoord | null>(null);
+  const [copiedCells, setCopiedCells] = useState<CopiedCellBlock | null>(null);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     typeof navigator !== 'undefined' && navigator.onLine ? 'synced' : 'offline'
@@ -186,6 +201,8 @@ function MainApp() {
   const handleChangeActiveDate = useCallback((nextDate: string) => {
     setActiveDate(nextDate);
     setActiveCell(null);
+    setMultiSelectMode(false);
+    setSelectedCellKeys(new Set());
   }, []);
 
   // Kirim semua perubahan di antrean pendingSync ke Cloud
@@ -795,22 +812,28 @@ function MainApp() {
   );
 
   // --- Handler Perubahan Data Laci 2 (Catatan Harian & Warna Sel) ---
-  const updateDateEntryKey = useCallback(
-    (entryKey: string, value: string | null) => {
+  const updateDateEntryBatch = useCallback(
+    (patch: Record<string, string | null>) => {
+      const entriesToApply = Object.entries(patch);
+      if (entriesToApply.length === 0) return;
+
       const now = Date.now();
       const targetDate = activeDate;
 
       setDataState((prev) => {
         const prevDateEntry = prev.entries[targetDate] ?? {};
         const nextDateEntry = { ...prevDateEntry };
-        if (value === null || value === '') {
-          if (entryKey.startsWith('__bg__')) {
-            delete nextDateEntry[entryKey];
+
+        for (const [entryKey, value] of entriesToApply) {
+          if (value === null || value === '') {
+            if (entryKey.startsWith('__bg__')) {
+              delete nextDateEntry[entryKey];
+            } else {
+              nextDateEntry[entryKey] = '';
+            }
           } else {
-            nextDateEntry[entryKey] = '';
+            nextDateEntry[entryKey] = value;
           }
-        } else {
-          nextDateEntry[entryKey] = value;
         }
 
         const nextEntries = { ...prev.entries, [targetDate]: nextDateEntry };
@@ -846,17 +869,289 @@ function MainApp() {
 
   const handleCellChange = useCallback(
     (rowId: string, colId: string, value: string) => {
-      updateDateEntryKey(makeCellKey(rowId, colId), value);
+      updateDateEntryBatch({ [makeCellKey(rowId, colId)]: value });
     },
-    [updateDateEntryKey]
+    [updateDateEntryBatch]
   );
 
   const handleCellColorChange = useCallback(
     (rowId: string, colId: string, colorId: string) => {
-      updateDateEntryKey(makeCellColorKey(rowId, colId), colorId || null);
+      updateDateEntryBatch({ [makeCellColorKey(rowId, colId)]: colorId || null });
     },
-    [updateDateEntryKey]
+    [updateDateEntryBatch]
   );
+
+  // --- Pilih Beberapa Sel (Multi-Select, Salin, Tempel, Hapus, Warna) ---
+  const handleExitMultiSelect = useCallback(() => {
+    setMultiSelectMode(false);
+    setSelectedCellKeys(new Set());
+  }, []);
+
+  const handleStartMultiSelect = useCallback(
+    (coord: ActiveCellCoord) => {
+      const next = new Set<string>();
+      if (activeCell) {
+        next.add(makeCellKey(activeCell.rowId, activeCell.colId));
+      }
+      next.add(makeCellKey(coord.rowId, coord.colId));
+      setActiveCell(null);
+      setMultiSelectMode(true);
+      setSelectedCellKeys(next);
+      setSelectionAnchor(coord);
+    },
+    [activeCell]
+  );
+
+  const handleToggleSelectCell = useCallback((coord: ActiveCellCoord) => {
+    const key = makeCellKey(coord.rowId, coord.colId);
+    setSelectedCellKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+    setSelectionAnchor(coord);
+  }, []);
+
+  const handleSelectRangeTo = useCallback(
+    (target: ActiveCellCoord) => {
+      const tpl = dataRef.current.template;
+      const anchor = selectionAnchor ?? activeCell ?? target;
+      const r1 = tpl.rows.findIndex((r) => r.id === anchor.rowId);
+      const c1 = tpl.columns.findIndex((c) => c.id === anchor.colId);
+      const r2 = tpl.rows.findIndex((r) => r.id === target.rowId);
+      const c2 = tpl.columns.findIndex((c) => c.id === target.colId);
+      if (r1 === -1 || c1 === -1 || r2 === -1 || c2 === -1) return;
+
+      const rStart = Math.min(r1, r2);
+      const rEnd = Math.max(r1, r2);
+      const cStart = Math.min(c1, c2);
+      const cEnd = Math.max(c1, c2);
+
+      const next = new Set<string>();
+      for (let r = rStart; r <= rEnd; r++) {
+        for (let c = cStart; c <= cEnd; c++) {
+          next.add(makeCellKey(tpl.rows[r].id, tpl.columns[c].id));
+        }
+      }
+      setActiveCell(null);
+      setMultiSelectMode(true);
+      setSelectedCellKeys(next);
+      setSelectionAnchor(anchor);
+    },
+    [activeCell, selectionAnchor]
+  );
+
+  const handleSelectAllVisibleCells = useCallback(() => {
+    const tpl = dataRef.current.template;
+    const q = searchQuery.trim().toLowerCase();
+    const rows = q ? tpl.rows.filter((r) => r.label.toLowerCase().includes(q)) : tpl.rows;
+    const next = new Set<string>();
+    for (const r of rows) {
+      for (const c of tpl.columns) {
+        next.add(makeCellKey(r.id, c.id));
+      }
+    }
+    setMultiSelectMode(true);
+    setActiveCell(null);
+    setSelectedCellKeys(next);
+  }, [searchQuery]);
+
+  const handleCopySelectedCells = useCallback(() => {
+    if (selectedCellKeys.size === 0) return;
+    const tpl = dataRef.current.template;
+    const dateEntry = dataRef.current.entries[activeDate] ?? {};
+    const evaluated = evaluateTableFormulas(tpl, dateEntry);
+
+    const coords: Array<{
+      r: number;
+      c: number;
+      rawValue: string;
+      displayValue: string;
+      colorId: string;
+    }> = [];
+
+    for (let r = 0; r < tpl.rows.length; r++) {
+      for (let c = 0; c < tpl.columns.length; c++) {
+        const key = makeCellKey(tpl.rows[r].id, tpl.columns[c].id);
+        if (!selectedCellKeys.has(key)) continue;
+        const evalCell = evaluated.get(key);
+        coords.push({
+          r,
+          c,
+          rawValue: evalCell?.raw ?? '',
+          displayValue: evalCell?.display ?? '',
+          colorId: dateEntry[makeCellColorKey(tpl.rows[r].id, tpl.columns[c].id)] ?? '',
+        });
+      }
+    }
+
+    if (coords.length === 0) return;
+
+    const minR = Math.min(...coords.map((x) => x.r));
+    const maxR = Math.max(...coords.map((x) => x.r));
+    const minC = Math.min(...coords.map((x) => x.c));
+    const maxC = Math.max(...coords.map((x) => x.c));
+
+    const items: CopiedCellItem[] = coords.map((x) => ({
+      dRow: x.r - minR,
+      dCol: x.c - minC,
+      rawValue: x.rawValue,
+      colorId: x.colorId,
+    }));
+    setCopiedCells({ items });
+
+    // Salin juga ke clipboard sistem dalam format TSV (bisa langsung ditempel ke Excel/WA)
+    const grid = new Map<string, string>(coords.map((x) => [`${x.r}:${x.c}`, x.displayValue]));
+    const lines: string[] = [];
+    for (let r = minR; r <= maxR; r++) {
+      const cols: string[] = [];
+      for (let c = minC; c <= maxC; c++) {
+        cols.push(grid.get(`${r}:${c}`) ?? '');
+      }
+      lines.push(cols.join('\t'));
+    }
+    const tsv = lines.join('\n');
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(tsv).catch(() => {});
+    }
+
+    setMultiSelectMode(false);
+    setSelectedCellKeys(new Set());
+    showToast(
+      `${items.length} sel disalin. Ketuk sel tujuan lalu tekan Tempel.`,
+      'success'
+    );
+  }, [activeDate, selectedCellKeys, showToast]);
+
+  const pasteBlockAtCoord = useCallback(
+    (anchor: ActiveCellCoord) => {
+      if (!copiedCells || copiedCells.items.length === 0) return;
+      const tpl = dataRef.current.template;
+      const startR = tpl.rows.findIndex((r) => r.id === anchor.rowId);
+      const startC = tpl.columns.findIndex((c) => c.id === anchor.colId);
+      if (startR === -1 || startC === -1) return;
+
+      const patch: Record<string, string | null> = {};
+      let pastedCount = 0;
+
+      for (const item of copiedCells.items) {
+        const targetRow = tpl.rows[startR + item.dRow];
+        const targetCol = tpl.columns[startC + item.dCol];
+        if (!targetRow || !targetCol) continue;
+        patch[makeCellKey(targetRow.id, targetCol.id)] = item.rawValue;
+        patch[makeCellColorKey(targetRow.id, targetCol.id)] = item.colorId || null;
+        pastedCount++;
+      }
+
+      if (pastedCount > 0) {
+        updateDateEntryBatch(patch);
+        showToast(`${pastedCount} sel berhasil ditempel.`, 'success');
+      }
+    },
+    [copiedCells, showToast, updateDateEntryBatch]
+  );
+
+  const handlePasteToSelected = useCallback(() => {
+    if (!copiedCells || copiedCells.items.length === 0 || selectedCellKeys.size === 0) return;
+    const tpl = dataRef.current.template;
+
+    // Jika hanya menyalin 1 sel, tempel ke semua sel yang sedang dipilih
+    if (copiedCells.items.length === 1) {
+      const single = copiedCells.items[0];
+      const patch: Record<string, string | null> = {};
+      let count = 0;
+      for (const r of tpl.rows) {
+        for (const c of tpl.columns) {
+          const key = makeCellKey(r.id, c.id);
+          if (!selectedCellKeys.has(key)) continue;
+          patch[key] = single.rawValue;
+          patch[makeCellColorKey(r.id, c.id)] = single.colorId || null;
+          count++;
+        }
+      }
+      if (count > 0) {
+        updateDateEntryBatch(patch);
+        showToast(`${count} sel berhasil ditempel.`, 'success');
+      }
+      return;
+    }
+
+    // Jika menyalin banyak sel, tempel mulai dari sel terpilih paling kiri-atas
+    let topRow = Infinity;
+    let leftCol = Infinity;
+    for (let r = 0; r < tpl.rows.length; r++) {
+      for (let c = 0; c < tpl.columns.length; c++) {
+        if (selectedCellKeys.has(makeCellKey(tpl.rows[r].id, tpl.columns[c].id))) {
+          if (r < topRow) topRow = r;
+          if (c < leftCol) leftCol = c;
+        }
+      }
+    }
+    if (Number.isFinite(topRow) && Number.isFinite(leftCol)) {
+      pasteBlockAtCoord({
+        rowId: tpl.rows[topRow].id,
+        colId: tpl.columns[leftCol].id,
+      });
+    }
+  }, [copiedCells, pasteBlockAtCoord, selectedCellKeys, showToast, updateDateEntryBatch]);
+
+  const handleClearSelectedCells = useCallback(() => {
+    if (selectedCellKeys.size === 0) return;
+    const patch: Record<string, string | null> = {};
+    for (const key of selectedCellKeys) {
+      patch[key] = '';
+    }
+    const count = selectedCellKeys.size;
+    updateDateEntryBatch(patch);
+    showToast(`Isi ${count} sel berhasil dihapus.`, 'info');
+  }, [selectedCellKeys, showToast, updateDateEntryBatch]);
+
+  const handleColorSelectedCells = useCallback(
+    (colorId: string) => {
+      if (selectedCellKeys.size === 0) return;
+      const patch: Record<string, string | null> = {};
+      for (const key of selectedCellKeys) {
+        patch[`__bg__${key}`] = colorId || null;
+      }
+      updateDateEntryBatch(patch);
+    },
+    [selectedCellKeys, updateDateEntryBatch]
+  );
+
+  // Pintasan keyboard desktop saat Mode Pilih Banyak aktif
+  useEffect(() => {
+    if (!multiSelectMode) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'Escape') {
+        handleExitMultiSelect();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleClearSelectedCells();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        handleCopySelectedCells();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && copiedCells) {
+        e.preventDefault();
+        handlePasteToSelected();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    copiedCells,
+    handleClearSelectedCells,
+    handleCopySelectedCells,
+    handleExitMultiSelect,
+    handlePasteToSelected,
+    multiSelectMode,
+  ]);
 
   // --- Salin Kemarin ---
   const executeCopyFromDate = useCallback(
@@ -1128,30 +1423,56 @@ function MainApp() {
         onCopyYesterday={handleCopyYesterdayClick}
       />
 
-      {activeCellInfo && (
-        <CellToolbar
-          cellRefLabel={activeCellInfo.cellRefLabel}
-          rowLabel={activeCellInfo.rowLabel}
-          colLabel={activeCellInfo.colLabel}
-          rawValue={activeCellInfo.rawValue}
-          displayValue={activeCellInfo.displayValue}
-          isFormula={activeCellInfo.isFormula}
-          isError={activeCellInfo.isError}
-          colorId={activeCellInfo.colorId}
-          onChangeValue={(val) =>
-            handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, val)
-          }
-          onInsertSnippet={(snippet) => {
-            const current = activeCellInfo.rawValue;
-            const nextVal =
-              current.trim() === '' ? snippet : `${current}${snippet.replace(/^=/, '')}`;
-            handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, nextVal);
-          }}
-          onSelectColor={(colorId) =>
-            handleCellColorChange(activeCellInfo.rowId, activeCellInfo.colId, colorId)
-          }
-          onClose={() => setActiveCell(null)}
+      {multiSelectMode ? (
+        <MultiSelectToolbar
+          selectedCount={selectedCellKeys.size}
+          hasClipboard={Boolean(copiedCells && copiedCells.items.length > 0)}
+          onSelectAll={handleSelectAllVisibleCells}
+          onCopy={handleCopySelectedCells}
+          onPaste={handlePasteToSelected}
+          onClear={handleClearSelectedCells}
+          onColorAll={handleColorSelectedCells}
+          onExit={handleExitMultiSelect}
         />
+      ) : (
+        activeCellInfo && (
+          <CellToolbar
+            cellRefLabel={activeCellInfo.cellRefLabel}
+            rowLabel={activeCellInfo.rowLabel}
+            colLabel={activeCellInfo.colLabel}
+            rawValue={activeCellInfo.rawValue}
+            displayValue={activeCellInfo.displayValue}
+            isFormula={activeCellInfo.isFormula}
+            isError={activeCellInfo.isError}
+            colorId={activeCellInfo.colorId}
+            hasClipboard={Boolean(copiedCells && copiedCells.items.length > 0)}
+            onChangeValue={(val) =>
+              handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, val)
+            }
+            onInsertSnippet={(snippet) => {
+              const current = activeCellInfo.rawValue;
+              const nextVal =
+                current.trim() === '' ? snippet : `${current}${snippet.replace(/^=/, '')}`;
+              handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, nextVal);
+            }}
+            onSelectColor={(colorId) =>
+              handleCellColorChange(activeCellInfo.rowId, activeCellInfo.colId, colorId)
+            }
+            onEnterMultiSelect={() =>
+              handleStartMultiSelect({
+                rowId: activeCellInfo.rowId,
+                colId: activeCellInfo.colId,
+              })
+            }
+            onPasteHere={() =>
+              pasteBlockAtCoord({
+                rowId: activeCellInfo.rowId,
+                colId: activeCellInfo.colId,
+              })
+            }
+            onClose={() => setActiveCell(null)}
+          />
+        )
       )}
 
       <main className="flex min-h-0 flex-1 flex-col">
@@ -1161,7 +1482,12 @@ function MainApp() {
           isLocked={isLocked}
           searchQuery={searchQuery}
           activeCell={activeCell}
+          multiSelectMode={multiSelectMode}
+          selectedCellKeys={selectedCellKeys}
           onSelectCell={setActiveCell}
+          onStartMultiSelect={handleStartMultiSelect}
+          onToggleSelectCell={handleToggleSelectCell}
+          onSelectRangeTo={handleSelectRangeTo}
           onCellChange={handleCellChange}
           onColumnLabelChange={handleColumnLabelChange}
           onRowLabelChange={handleRowLabelChange}
