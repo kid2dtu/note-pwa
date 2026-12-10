@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import {
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
   LogIn,
@@ -11,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { CloudConfig } from '../types';
 import { getDefaultGasUrl } from '../utils/storage';
-import { normalizeUsername, validateGasUrl, validateUsername } from '../utils/cloudSync';
+import { normalizeUsername, validateUsername } from '../utils/cloudSync';
 
 interface LoginScreenProps {
   isBusy: boolean;
@@ -33,20 +31,11 @@ export function LoginScreen({
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [showPin, setShowPin] = useState(false);
-  const [showServerUrl, setShowServerUrl] = useState(false);
-  const [url, setUrl] = useState(() => getDefaultGasUrl());
   const [formError, setFormError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-
-    const urlErr = validateGasUrl(url);
-    if (urlErr) {
-      setShowServerUrl(true);
-      setFormError(urlErr);
-      return;
-    }
 
     const userErr = validateUsername(username);
     if (userErr) {
@@ -66,7 +55,7 @@ export function LoginScreen({
     }
 
     const config: CloudConfig = {
-      url: url.trim(),
+      url: getDefaultGasUrl(),
       username: normalizeUsername(username),
       pin: cleanPin,
     };
@@ -195,34 +184,6 @@ export function LoginScreen({
               />
             </div>
           )}
-
-          {/* Pengaturan URL Server (Opsional, terlipat secara default) */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowServerUrl((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-teal-700"
-            >
-              <span>Pengaturan Server Cloud (Opsional)</span>
-              {showServerUrl ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
-            {showServerUrl && (
-              <div className="mt-1.5">
-                <input
-                  type="url"
-                  value={url}
-                  onChange={(e) => setUrl(e.target.value)}
-                  placeholder="https://script.google.com/macros/s/.../exec"
-                  spellCheck={false}
-                  className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
-                />
-              </div>
-            )}
-          </div>
 
           {displayError && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700">

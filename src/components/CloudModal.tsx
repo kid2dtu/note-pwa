@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import type { CloudConfig, SyncStatus } from '../types';
 import { getDefaultGasUrl } from '../utils/storage';
-import { normalizeUsername, validateGasUrl, validateUsername } from '../utils/cloudSync';
+import { normalizeUsername, validateUsername } from '../utils/cloudSync';
 
 interface CloudModalProps {
   open: boolean;
@@ -39,7 +39,6 @@ export function CloudModal({
   onClose,
 }: CloudModalProps) {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [url, setUrl] = useState('');
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
@@ -56,7 +55,6 @@ export function CloudModal({
   useEffect(() => {
     if (open) {
       setAuthMode('login');
-      setUrl(config?.url || getDefaultGasUrl());
       setUsername(config?.username || '');
       setPin(config?.pin || '');
       setShowPin(false);
@@ -76,11 +74,6 @@ export function CloudModal({
     e.preventDefault();
     setFormError(null);
 
-    const urlErr = validateGasUrl(url);
-    if (urlErr) {
-      setFormError(urlErr);
-      return;
-    }
     const userErr = validateUsername(username);
     if (userErr) {
       setFormError(userErr);
@@ -94,7 +87,7 @@ export function CloudModal({
 
     await onLoginFromModal(
       {
-        url: url.trim(),
+        url: getDefaultGasUrl(),
         username: normalizeUsername(username),
         pin: trimmedPin,
       },
@@ -365,21 +358,6 @@ export function CloudModal({
                   {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-            </div>
-
-            <div>
-              <label htmlFor="modal-gas-url" className="mb-1 block text-xs font-semibold text-slate-700">
-                URL Web App Google Apps Script
-              </label>
-              <input
-                id="modal-gas-url"
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://script.google.com/macros/s/.../exec"
-                spellCheck={false}
-                className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs text-slate-800 focus:border-teal-600 focus:bg-white focus:outline-none"
-              />
             </div>
 
             {errorToShow && (

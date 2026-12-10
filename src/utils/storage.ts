@@ -79,15 +79,13 @@ export function loadCloudConfig(): CloudConfig | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CloudConfig>;
     if (
-      typeof parsed.url === 'string' &&
-      parsed.url.trim() &&
       typeof parsed.username === 'string' &&
       parsed.username.trim() &&
       typeof parsed.pin === 'string' &&
       parsed.pin.trim()
     ) {
       return {
-        url: parsed.url.trim(),
+        url: getDefaultGasUrl(),
         username: parsed.username.trim().toLowerCase(),
         pin: parsed.pin,
       };
