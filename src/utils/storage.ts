@@ -1,0 +1,217 @@
+import type {
+  AppDataState,
+  BackupPayload,
+  CloudConfig,
+  DailyEntryMap,
+  EntriesByDate,
+  EntriesUpdatedAt,
+  PendingSync,
+  TableTemplate,
+} from '../types';
+
+export const STORAGE_KEYS = {
+  TEMPLATE: 'cth_template',
+  TEMPLATE_UPDATED_AT: 'cth_template_updated_at',
+  ENTRIES: 'cth_entries',
+  ENTRIES_UPDATED_AT: 'cth_entries_updated_at',
+  PENDING_SYNC: 'cth_pending_sync',
+  CLOUD_CONFIG: 'cth_cloud_config',
+} as const;
+
+export function makeCellKey(rowId: string, colId: string): string {
+  return `${rowId}__${colId}`;
+}
+
+export function generateId(prefix: 'col' | 'row'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export function createSampleTemplate(): TableTemplate {
+  return {
+    columns: [
+      { id: 'col_target', label: 'Target' },
+      { id: 'col_hasil', label: 'Hasil' },
+      { id: 'col_catatan', label: 'Catatan' },
+    ],
+    rows: [
+      { id: 'row_pagi', label: 'Rutinitas Pagi' },
+      { id: 'row_kerja', label: 'Pekerjaan' },
+      { id: 'row_belajar', label: 'Belajar' },
+      { id: 'row_olahraga', label: 'Olahraga' },
+      { id: 'row_keuangan', label: 'Keuangan' },
+    ],
+  };
+}
+
+export function createEmptyTemplate(): TableTemplate {
+  return { columns: [], rows: [] };
+}
+
+export function hasEntryContent(entry?: DailyEntryMap | null): boolean {
+  if (!entry) return false;
+  return Object.values(entry).some((val) => typeof val === 'string' && val.trim().length > 0);
+}
+
+export function getFilledDates(entries: EntriesByDate): string[] {
+  return Object.keys(entries)
+    .filter((date) => hasEntryContent(entries[date]))
+    .sort();
+}
+
+function safeJsonParse<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function loadCloudConfig(): CloudConfig | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.CLOUD_CONFIG);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CloudConfig>;
+    if (typeof parsed.url === 'string' && parsed.url.trim() && typeof parsed.pin === 'string' && parsed.pin.trim()) {
+      return { url: parsed.url.trim(), pin: parsed.pin };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCloudConfig(config: CloudConfig): void {
+  localStorage.setItem(
+    STORAGE_KEYS.CLOUD_CONFIG,
+    JSON.stringify({ url: config.url.trim(), pin: config.pin })
+  );
+}
+
+export function clearCloudConfig(): void {
+  localStorage.removeItem(STORAGE_KEYS.CLOUD_CONFIG);
+}
+
+export function getDefaultGasUrl(): string {
+  const envUrl = import.meta.env.VITE_GAS_URL;
+  return typeof envUrl === 'string' ? envUrl.trim() : '';
+}
+
+export function isValidTemplate(value: unknown): value is TableTemplate {
+  if (!value || typeof value !== 'object') return false;
+  const t = value as Partial<TableTemplate>;
+  if (!Array.isArray(t.columns) || !Array.isArray(t.rows)) return false;
+  const validItem = (item: unknown) =>
+    Boolean(
+      item &&
+        typeof item === 'object' &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        typeof (item as { label?: unknown }).label === 'string'
+    );
+  return t.columns.every(validItem) && t.rows.every(validItem);
+}
+
+export function loadInitialAppData(): AppDataState {
+  const rawTemplate = localStorage.getItem(STORAGE_KEYS.TEMPLATE);
+  const rawEntries = localStorage.getItem(STORAGE_KEYS.ENTRIES);
+  const cloudConfig = loadCloudConfig();
+
+  const parsedTemplate = safeJsonParse<TableTemplate | null>(rawTemplate, null);
+  const parsedTemplateUpdatedAt = Number(localStorage.getItem(STORAGE_KEYS.TEMPLATE_UPDATED_AT) || '0') || 0;
+  const parsedEntries = safeJsonParse<EntriesByDate>(rawEntries, {});
+  const parsedEntriesUpdatedAt = safeJsonParse<EntriesUpdatedAt>(
+    localStorage.getItem(STORAGE_KEYS.ENTRIES_UPDATED_AT),
+    {}
+  );
+  const parsedPending = safeJsonParse<PendingSync>(localStorage.getItem(STORAGE_KEYS.PENDING_SYNC), {
+    template: false,
+    dates: [],
+  });
+
+  const isLocalStorageEmpty = !rawTemplate && !rawEntries;
+
+  // Isi contoh awal hanya jika localStorage masih kosong dan Cloud belum terhubung
+  if (isLocalStorageEmpty && !cloudConfig) {
+    const sampleTemplate = createSampleTemplate();
+    // Gunakan timestamp 1 agar bila nanti pengguna menyambung ke Cloud yang sudah punya data,
+    // data Cloud tidak tertimpa oleh contoh awal yang belum pernah diedit.
+    const initialUpdatedAt = 1;
+    saveTemplateToStorage(sampleTemplate, initialUpdatedAt);
+    saveEntriesToStorage({}, {});
+    savePendingSyncToStorage({ template: false, dates: [] });
+
+    return {
+      template: sampleTemplate,
+      templateUpdatedAt: initialUpdatedAt,
+      entries: {},
+      entriesUpdatedAt: {},
+      pendingSync: { template: false, dates: [] },
+    };
+  }
+
+  return {
+    template: isValidTemplate(parsedTemplate) ? parsedTemplate : createEmptyTemplate(),
+    templateUpdatedAt: parsedTemplateUpdatedAt,
+    entries: parsedEntries && typeof parsedEntries === 'object' ? parsedEntries : {},
+    entriesUpdatedAt:
+      parsedEntriesUpdatedAt && typeof parsedEntriesUpdatedAt === 'object' ? parsedEntriesUpdatedAt : {},
+    pendingSync: {
+      template: Boolean(parsedPending?.template),
+      dates: Array.isArray(parsedPending?.dates) ? parsedPending.dates : [],
+    },
+  };
+}
+
+export function saveTemplateToStorage(template: TableTemplate, updatedAt: number): void {
+  localStorage.setItem(STORAGE_KEYS.TEMPLATE, JSON.stringify(template));
+  localStorage.setItem(STORAGE_KEYS.TEMPLATE_UPDATED_AT, String(updatedAt));
+}
+
+export function saveEntriesToStorage(entries: EntriesByDate, entriesUpdatedAt: EntriesUpdatedAt): void {
+  localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(entries));
+  localStorage.setItem(STORAGE_KEYS.ENTRIES_UPDATED_AT, JSON.stringify(entriesUpdatedAt));
+}
+
+export function savePendingSyncToStorage(pending: PendingSync): void {
+  localStorage.setItem(STORAGE_KEYS.PENDING_SYNC, JSON.stringify(pending));
+}
+
+export function validateBackupPayload(data: unknown): BackupPayload | null {
+  if (!data || typeof data !== 'object') return null;
+  const obj = data as Partial<BackupPayload>;
+  if (!isValidTemplate(obj.template)) return null;
+  if (!obj.entries || typeof obj.entries !== 'object' || Array.isArray(obj.entries)) return null;
+
+  const now = Date.now();
+  const entries: EntriesByDate = {};
+  const entriesUpdatedAt: EntriesUpdatedAt = {};
+
+  for (const [date, rawRow] of Object.entries(obj.entries)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    if (!rawRow || typeof rawRow !== 'object' || Array.isArray(rawRow)) continue;
+    const cleanRow: DailyEntryMap = {};
+    for (const [k, v] of Object.entries(rawRow)) {
+      if (typeof v === 'string') {
+        cleanRow[k] = v;
+      }
+    }
+    entries[date] = cleanRow;
+    const rawTs = obj.entriesUpdatedAt?.[date];
+    entriesUpdatedAt[date] = typeof rawTs === 'number' && Number.isFinite(rawTs) ? rawTs : now;
+  }
+
+  return {
+    version: typeof obj.version === 'number' ? obj.version : 1,
+    exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
+    template: obj.template,
+    templateUpdatedAt:
+      typeof obj.templateUpdatedAt === 'number' && Number.isFinite(obj.templateUpdatedAt)
+        ? obj.templateUpdatedAt
+        : now,
+    entries,
+    entriesUpdatedAt,
+  };
+}
