@@ -95,9 +95,13 @@ export function clearCloudConfig(): void {
   localStorage.removeItem(STORAGE_KEYS.CLOUD_CONFIG);
 }
 
+export const DEFAULT_GAS_URL =
+  'https://script.google.com/macros/s/AKfycbxVsvpWjnJXv72aQd1hgUwXAgtWlu0V5oiKIoA5RB8qt35JV1iVYLUt92BvKlNDnJbl/exec';
+
 export function getDefaultGasUrl(): string {
   const envUrl = import.meta.env.VITE_GAS_URL;
-  return typeof envUrl === 'string' ? envUrl.trim() : '';
+  const trimmed = typeof envUrl === 'string' ? envUrl.trim() : '';
+  return trimmed || DEFAULT_GAS_URL;
 }
 
 export function isValidTemplate(value: unknown): value is TableTemplate {
