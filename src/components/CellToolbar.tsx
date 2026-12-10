@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowRight,
   Check,
   CheckSquare,
   ClipboardPaste,
@@ -9,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import { CELL_COLORS } from '../utils/formula';
+import { CELL_COLORS, formatFormulaNumber } from '../utils/formula';
 
 interface CellToolbarProps {
   cellRefLabel: string;
@@ -24,6 +26,7 @@ interface CellToolbarProps {
   onChangeValue: (val: string) => void;
   onInsertSnippet: (snippet: string) => void;
   onSelectColor: (colorId: string) => void;
+  onStepCell: (dRow: number, dCol: number) => void;
   onEnterMultiSelect: () => void;
   onPasteHere: () => void;
   onClose: () => void;
@@ -51,6 +54,7 @@ export function CellToolbar({
   onChangeValue,
   onInsertSnippet,
   onSelectColor,
+  onStepCell,
   onEnterMultiSelect,
   onPasteHere,
   onClose,
@@ -58,18 +62,18 @@ export function CellToolbar({
   const [showHelp, setShowHelp] = useState(false);
 
   return (
-    <div className="shrink-0 border-b border-teal-200 bg-teal-50/80 px-2.5 py-2 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900">
+    <div className="shrink-0 border-b border-teal-200 bg-teal-50/90 px-2.5 py-2 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-2">
-        {/* Baris 1: Alamat Sel + Input Nilai/Rumus (fx) + Tombol Aksi */}
-        <div className="flex items-center gap-1.5">
+        {/* Baris 1: Alamat Sel + Input Nilai/Rumus (fx) + Navigasi Sel Cepat + Aksi */}
+        <div className="flex items-center gap-1">
           <div
-            className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-teal-700 px-2.5 text-xs font-bold text-white shadow-2xs dark:bg-teal-600"
+            className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-teal-700 px-2 text-xs font-bold text-white shadow-2xs dark:bg-teal-600"
             title={`${rowLabel} — ${colLabel}`}
           >
             {cellRefLabel}
           </div>
 
-          <div className="relative flex flex-1 items-center">
+          <div className="relative flex min-w-0 flex-1 items-center">
             <span className="pointer-events-none absolute left-2.5 text-xs font-bold italic text-teal-700 dark:text-teal-400">
               fx
             </span>
@@ -77,18 +81,50 @@ export function CellToolbar({
               type="text"
               value={rawValue}
               onChange={(e) => onChangeValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onStepCell(1, 0);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onClose();
+                }
+              }}
               placeholder="Ketik teks, angka, atau =SUM(A1:A5)"
               aria-label={`Nilai atau rumus sel ${cellRefLabel}`}
-              className="h-10 w-full rounded-xl border border-teal-300 bg-white pl-8 pr-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-teal-500"
+              className="h-10 w-full min-w-0 rounded-xl border border-teal-300 bg-white pl-7 pr-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-teal-500"
             />
           </div>
+
+          {/* Pindah cepat ke sel bawah / kanan tanpa menurunkan keyboard HP */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onStepCell(1, 0)}
+            className="flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-teal-200 bg-white text-teal-800 active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 touch-manipulation"
+            aria-label="Pindah ke sel bawah"
+            title="Pindah ke baris bawah"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onStepCell(0, 1)}
+            className="flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-teal-200 bg-white text-teal-800 active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 touch-manipulation"
+            aria-label="Pindah ke sel kanan"
+            title="Pindah ke kolom kanan"
+          >
+            <ArrowRight className="h-4 w-4" />
+          </button>
 
           {hasClipboard && (
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={onPasteHere}
-              className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-sky-300 bg-sky-50 px-2.5 text-xs font-semibold text-sky-800 active:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 touch-manipulation"
+              className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-sky-300 bg-sky-50 px-2 text-xs font-semibold text-sky-800 active:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 touch-manipulation"
               aria-label="Tempel sel yang disalin"
               title="Tempel hasil salinan mulai dari sel ini"
             >
@@ -101,9 +137,9 @@ export function CellToolbar({
             type="button"
             onMouseDown={(e) => e.preventDefault()}
             onClick={onEnterMultiSelect}
-            className="flex h-10 shrink-0 items-center gap-1 rounded-xl border border-teal-200 bg-white px-2.5 text-xs font-semibold text-teal-800 active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 touch-manipulation"
+            className="flex h-10 w-9 shrink-0 items-center justify-center gap-1 rounded-xl border border-teal-200 bg-white text-xs font-semibold text-teal-800 active:bg-teal-100 sm:w-auto sm:px-2.5 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 touch-manipulation"
             aria-label="Pilih beberapa sel sekaligus"
-            title="Pilih banyak sel (atau tekan tahan sel)"
+            title="Pilih banyak sel"
           >
             <CheckSquare className="h-4 w-4" />
             <span className="hidden sm:inline">Pilih</span>
@@ -112,7 +148,7 @@ export function CellToolbar({
           <button
             type="button"
             onClick={() => setShowHelp((v) => !v)}
-            className={`flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border text-xs touch-manipulation ${
+            className={`hidden h-10 w-9 shrink-0 items-center justify-center rounded-xl border text-xs sm:flex touch-manipulation ${
               showHelp
                 ? 'border-teal-600 bg-teal-700 text-white'
                 : 'border-teal-200 bg-white text-teal-700 active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-400'
@@ -186,6 +222,14 @@ export function CellToolbar({
                 ={chip.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setShowHelp((v) => !v)}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-teal-200 bg-white text-teal-700 sm:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-teal-400"
+              aria-label="Contoh rumus"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
 
@@ -200,8 +244,8 @@ export function CellToolbar({
               <code className="rounded bg-slate-100 px-1 dark:bg-slate-700">=IF(A1&gt;100; &quot;OK&quot;; &quot;Belum&quot;)</code>
             </p>
             <p className="mt-0.5 text-teal-700 dark:text-teal-400">
-              • Tekan tahan sel (atau ketuk tombol Pilih) untuk memilih beberapa sel sekaligus
-              (Salin, Tempel, Warnai, Hapus).
+              • Ketuk ↓ / → untuk pindah sel tanpa menutup keyboard. Tekan tahan sel (yang tidak
+              sedang diketik) untuk memilih banyak sel.
             </p>
           </div>
         )}
@@ -210,9 +254,16 @@ export function CellToolbar({
   );
 }
 
+export interface SelectionNumericStats {
+  count: number;
+  sum: number;
+  avg: number;
+}
+
 interface MultiSelectToolbarProps {
   selectedCount: number;
   hasClipboard: boolean;
+  numericStats: SelectionNumericStats | null;
   onSelectAll: () => void;
   onCopy: () => void;
   onPaste: () => void;
@@ -224,6 +275,7 @@ interface MultiSelectToolbarProps {
 export function MultiSelectToolbar({
   selectedCount,
   hasClipboard,
+  numericStats,
   onSelectAll,
   onCopy,
   onPaste,
@@ -238,14 +290,14 @@ export function MultiSelectToolbar({
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5">
             <span className="inline-flex h-8 items-center rounded-lg bg-sky-700 px-2.5 text-xs font-bold text-white dark:bg-sky-600">
-              {selectedCount} sel dipilih
+              {selectedCount} sel
             </span>
             <button
               type="button"
               onClick={onSelectAll}
               className="h-8 rounded-lg border border-sky-300 bg-white px-2.5 text-xs font-semibold text-sky-900 active:bg-sky-100 dark:border-sky-800 dark:bg-slate-800 dark:text-sky-300 touch-manipulation"
             >
-              Pilih Semua
+              Semua
             </button>
           </div>
 
@@ -295,9 +347,28 @@ export function MultiSelectToolbar({
           </div>
         </div>
 
+        {/* Ringkasan hitung otomatis bila memilih >= 2 sel berisi angka */}
+        {numericStats && numericStats.count >= 2 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-white/85 px-2.5 py-1 text-xs dark:bg-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400">
+              Angka ({numericStats.count}):
+            </span>
+            <span className="font-bold text-teal-800 dark:text-teal-300">
+              Total {formatFormulaNumber(numericStats.sum)}
+            </span>
+            <span className="font-semibold text-sky-800 dark:text-sky-300">
+              Rata-rata {formatFormulaNumber(numericStats.avg)}
+            </span>
+          </div>
+        )}
+
         {/* Baris 2: Warnai semua sel terpilih */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5 no-scrollbar">
-          <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Warnai sel terpilih">
+          <div
+            className="flex shrink-0 items-center gap-1.5"
+            role="group"
+            aria-label="Warnai sel terpilih"
+          >
             <Palette className="h-3.5 w-3.5 shrink-0 text-sky-700 dark:text-sky-400" />
             <span className="text-[11px] font-medium text-sky-900 dark:text-sky-300">Warna:</span>
             {CELL_COLORS.map((preset) => (
@@ -313,7 +384,7 @@ export function MultiSelectToolbar({
             ))}
           </div>
           <span className="hidden text-[11px] text-sky-700 dark:text-sky-400 sm:inline">
-            Ketuk sel untuk tambah/batal pilih · Shift+Klik untuk rentang
+            Ketuk sel untuk tambah/batal · Shift+Klik rentang
           </span>
         </div>
       </div>

@@ -1,9 +1,11 @@
-import { CheckCircle2, Info, AlertCircle } from 'lucide-react';
+import { CheckCircle2, Info, AlertCircle, RotateCcw } from 'lucide-react';
 
 export interface ToastMessage {
   id: number;
   text: string;
   tone?: 'info' | 'success' | 'error';
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 interface ToastProps {
@@ -19,7 +21,7 @@ export function Toast({ toast }: ToastProps) {
       ? 'bg-red-700 text-white'
       : tone === 'success'
         ? 'bg-teal-800 text-white'
-        : 'bg-slate-800 text-white';
+        : 'bg-slate-800 text-white dark:bg-slate-700';
 
   const Icon =
     tone === 'error' ? AlertCircle : tone === 'success' ? CheckCircle2 : Info;
@@ -29,10 +31,20 @@ export function Toast({ toast }: ToastProps) {
       <div
         role="status"
         aria-live="polite"
-        className={`flex max-w-md items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg ${style}`}
+        className={`pointer-events-auto flex max-w-md items-center gap-2.5 rounded-xl px-4 py-2.5 text-sm font-medium shadow-lg ${style}`}
       >
         <Icon className="h-4 w-4 shrink-0" />
-        <span>{toast.text}</span>
+        <span className="leading-snug">{toast.text}</span>
+        {toast.actionLabel && toast.onAction && (
+          <button
+            type="button"
+            onClick={toast.onAction}
+            className="ml-1 inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-white/20 px-2.5 text-xs font-bold text-white hover:bg-white/30 active:bg-white/35"
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>{toast.actionLabel}</span>
+          </button>
+        )}
       </div>
     </div>
   );

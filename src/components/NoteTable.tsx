@@ -38,6 +38,7 @@ interface NoteTableProps {
   onStartMultiSelect: (coord: ActiveCellCoord) => void;
   onToggleSelectCell: (coord: ActiveCellCoord) => void;
   onSelectRangeTo: (coord: ActiveCellCoord) => void;
+  onStepCell: (dRow: number, dCol: number) => void;
   onCellChange: (rowId: string, colId: string, value: string) => void;
   onColumnLabelChange: (colId: string, label: string) => void;
   onRowLabelChange: (rowId: string, label: string) => void;
@@ -52,10 +53,18 @@ interface NoteTableProps {
 interface ActiveCellEditorProps {
   value: string;
   onChange: (value: string) => void;
+  onStepCell: (dRow: number, dCol: number) => void;
+  onClose: () => void;
   ariaLabel: string;
 }
 
-function ActiveCellEditor({ value, onChange, ariaLabel }: ActiveCellEditorProps) {
+function ActiveCellEditor({
+  value,
+  onChange,
+  onStepCell,
+  onClose,
+  ariaLabel,
+}: ActiveCellEditorProps) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -68,17 +77,31 @@ function ActiveCellEditor({ value, onChange, ariaLabel }: ActiveCellEditorProps)
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.focus();
+    el.focus({ preventScroll: true });
     const len = el.value.length;
     el.setSelectionRange(len, len);
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, []);
 
   return (
     <textarea
       ref={ref}
       rows={1}
+      enterKeyHint="next"
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          onStepCell(0, e.shiftKey ? -1 : 1);
+        } else if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          onStepCell(1, 0);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          onClose();
+        }
+      }}
       placeholder="Tulis atau =SUM(...)"
       aria-label={ariaLabel}
       className="block min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
@@ -120,6 +143,7 @@ export function NoteTable({
   onStartMultiSelect,
   onToggleSelectCell,
   onSelectRangeTo,
+  onStepCell,
   onCellChange,
   onColumnLabelChange,
   onRowLabelChange,
@@ -255,6 +279,10 @@ export function NoteTable({
     colId: string
   ) => {
     if (multiSelectMode) return;
+    // Jangan ganggu pemilihan teks / copy-paste bawaan HP saat sel sedang aktif diedit
+    if (activeCell?.rowId === rowId && activeCell?.colId === colId) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'TEXTAREA' || tag === 'INPUT') return;
     if (e.pointerType !== 'touch' && e.button !== 0) return;
     cancelLongPress();
     longPressOriginRef.current = { x: e.clientX, y: e.clientY };
@@ -505,7 +533,7 @@ export function NoteTable({
                 {!isLocked && (
                   <th
                     scope="col"
-                    className="sticky top-0 z-20 min-w-[104px] border-b-2 border-slate-300 bg-teal-700/95 px-2 py-2 text-center"
+                    className="sticky top-0 z-20 min-w-[104px] border-b-2 border-slate-300 bg-teal-700/95 px-2 py-2 text-center dark:border-slate-700 dark:bg-teal-900/95"
                   >
                     <button
                       type="button"
@@ -525,7 +553,7 @@ export function NoteTable({
                 <tr>
                   <td
                     colSpan={template.columns.length + (!isLocked ? 2 : 1)}
-                    className="border-b border-slate-200 px-4 py-10 text-center text-sm text-slate-500"
+                    className="border-b border-slate-200 px-4 py-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400"
                   >
                     {isFiltered
                       ? `Tidak ada baris yang cocok dengan "${searchQuery}".`
@@ -715,6 +743,8 @@ export function NoteTable({
                               <ActiveCellEditor
                                 value={rawVal}
                                 onChange={(val) => onCellChange(row.id, col.id, val)}
+                                onStepCell={onStepCell}
+                                onClose={() => onSelectCell(null)}
                                 ariaLabel={`${row.label || 'Baris'} - ${col.label || 'Kolom'} (${formatCellRef(colIdx, rowIdx)})`}
                               />
                             ) : (

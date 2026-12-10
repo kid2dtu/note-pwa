@@ -9,6 +9,7 @@ import {
   LockOpen,
   Monitor,
   Moon,
+  RotateCcw,
   Search,
   Smartphone,
   Sun,
@@ -26,6 +27,8 @@ interface TopBarProps {
   syncStatus: SyncStatus;
   searchQuery: string;
   canInstallPwa: boolean;
+  canUndo: boolean;
+  compactMobile: boolean;
   themeMode: ThemeMode;
   onPrevDate: () => void;
   onNextDate: () => void;
@@ -35,6 +38,7 @@ interface TopBarProps {
   onOpenCloudModal: () => void;
   onOpenExportModal: () => void;
   onInstallPwa: () => void;
+  onUndo: () => void;
   onCycleTheme: () => void;
   onSearchChange: (value: string) => void;
   onCopyYesterday: () => void;
@@ -48,6 +52,8 @@ export function TopBar({
   syncStatus,
   searchQuery,
   canInstallPwa,
+  canUndo,
+  compactMobile,
   themeMode,
   onPrevDate,
   onNextDate,
@@ -57,6 +63,7 @@ export function TopBar({
   onOpenCloudModal,
   onOpenExportModal,
   onInstallPwa,
+  onUndo,
   onCycleTheme,
   onSearchChange,
   onCopyYesterday,
@@ -114,6 +121,19 @@ export function TopBar({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {canUndo && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onUndo}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 active:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:active:bg-slate-700"
+                aria-label="Urungkan perubahan terakhir"
+                title="Urungkan (Undo)"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
+
             {canInstallPwa && (
               <button
                 type="button"
@@ -232,8 +252,8 @@ export function TopBar({
           </button>
         </div>
 
-        {/* Baris 3: Cari Cepat & Salin Kemarin */}
-        <div className="flex items-center gap-2">
+        {/* Baris 3: Cari Cepat & Salin Kemarin (dilipat otomatis di HP saat sedang mengetik sel agar tabel lega) */}
+        <div className={`${compactMobile ? 'hidden sm:flex' : 'flex'} items-center gap-2`}>
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
             <input

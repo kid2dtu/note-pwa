@@ -221,18 +221,32 @@ export function loadInitialAppData(): AppDataState {
   };
 }
 
-export function saveTemplateToStorage(template: TableTemplate, updatedAt: number): void {
-  localStorage.setItem(STORAGE_KEYS.TEMPLATE, JSON.stringify(template));
-  localStorage.setItem(STORAGE_KEYS.TEMPLATE_UPDATED_AT, String(updatedAt));
+function safeSetItem(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function saveEntriesToStorage(entries: EntriesByDate, entriesUpdatedAt: EntriesUpdatedAt): void {
-  localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(entries));
-  localStorage.setItem(STORAGE_KEYS.ENTRIES_UPDATED_AT, JSON.stringify(entriesUpdatedAt));
+export function saveTemplateToStorage(template: TableTemplate, updatedAt: number): boolean {
+  const ok1 = safeSetItem(STORAGE_KEYS.TEMPLATE, JSON.stringify(template));
+  const ok2 = safeSetItem(STORAGE_KEYS.TEMPLATE_UPDATED_AT, String(updatedAt));
+  return ok1 && ok2;
 }
 
-export function savePendingSyncToStorage(pending: PendingSync): void {
-  localStorage.setItem(STORAGE_KEYS.PENDING_SYNC, JSON.stringify(pending));
+export function saveEntriesToStorage(
+  entries: EntriesByDate,
+  entriesUpdatedAt: EntriesUpdatedAt
+): boolean {
+  const ok1 = safeSetItem(STORAGE_KEYS.ENTRIES, JSON.stringify(entries));
+  const ok2 = safeSetItem(STORAGE_KEYS.ENTRIES_UPDATED_AT, JSON.stringify(entriesUpdatedAt));
+  return ok1 && ok2;
+}
+
+export function savePendingSyncToStorage(pending: PendingSync): boolean {
+  return safeSetItem(STORAGE_KEYS.PENDING_SYNC, JSON.stringify(pending));
 }
 
 export function validateBackupPayload(data: unknown): BackupPayload | null {

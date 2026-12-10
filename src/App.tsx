@@ -48,7 +48,11 @@ import {
 import { parseBackupFile } from './utils/exportUtils';
 import { LoginScreen } from './components/LoginScreen';
 import { TopBar } from './components/TopBar';
-import { CellToolbar, MultiSelectToolbar } from './components/CellToolbar';
+import {
+  CellToolbar,
+  MultiSelectToolbar,
+  type SelectionNumericStats,
+} from './components/CellToolbar';
 import { NoteTable, type ActiveCellCoord } from './components/NoteTable';
 import { DatePickerModal } from './components/DatePickerModal';
 import { CloudModal } from './components/CloudModal';
@@ -68,7 +72,13 @@ type ConfirmDialogState =
   | { type: 'delete-row'; id: string; label: string }
   | { type: 'copy-yesterday'; yesterdayDate: string }
   | { type: 'restore-json'; payload: BackupPayload }
+  | { type: 'logout-unsynced' }
   | null;
+
+interface UndoSnapshot {
+  date: string;
+  entry: Record<string, string>;
+}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -89,6 +99,7 @@ interface CopiedCellBlock {
 const SYNC_DEBOUNCE_MS = 1500;
 const AUTO_POLL_INTERVAL_MS = 30000;
 const FOCUS_SYNC_COOLDOWN_MS = 5000;
+const MAX_UNDO_STEPS = 15;
 
 function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
   if (
@@ -137,6 +148,7 @@ function MainApp() {
   const [selectedCellKeys, setSelectedCellKeys] = useState<Set<string>>(() => new Set());
   const [selectionAnchor, setSelectionAnchor] = useState<ActiveCellCoord | null>(null);
   const [copiedCells, setCopiedCells] = useState<CopiedCellBlock | null>(null);
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     typeof navigator !== 'undefined' && navigator.onLine ? 'synced' : 'offline'
@@ -163,17 +175,40 @@ function MainApp() {
   const flushingRef = useRef<boolean>(false);
   const syncingRef = useRef<boolean>(false);
   const lastPullAtRef = useRef<number>(0);
+  const lastTypingUndoRef = useRef<{ cellKey: string; at: number }>({ cellKey: '', at: 0 });
 
-  const showToast = useCallback((text: string, tone: 'info' | 'success' | 'error' = 'info') => {
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    setToast({ id: Date.now(), text, tone });
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-      toastTimerRef.current = null;
-    }, 3200);
-  }, []);
+  const showToast = useCallback(
+    (
+      text: string,
+      tone: 'info' | 'success' | 'error' = 'info',
+      action?: { label: string; onClick: () => void }
+    ) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToast({
+        id: Date.now(),
+        text,
+        tone,
+        actionLabel: action?.label,
+        onAction: action
+          ? () => {
+              if (toastTimerRef.current !== null) {
+                window.clearTimeout(toastTimerRef.current);
+                toastTimerRef.current = null;
+              }
+              setToast(null);
+              action.onClick();
+            }
+          : undefined,
+      });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, action ? 4800 : 3200);
+    },
+    []
+  );
 
   const filledDatesSet = useMemo(
     () => new Set(getFilledDates(dataState.entries)),
@@ -238,7 +273,7 @@ function MainApp() {
     setSelectedCellKeys(new Set());
   }, []);
 
-  // Kirim semua perubahan di antrean pendingSync ke Cloud
+  // Kirim semua perubahan di antrean pendingSync ke Cloud (bebas race condition)
   const flushPendingSync = useCallback(
     async (configOverride?: CloudConfig, options?: { keepalive?: boolean }) => {
       const cfg = configOverride ?? cloudConfigRef.current;
@@ -259,21 +294,28 @@ function MainApp() {
       flushingRef.current = true;
       setSyncStatus('saving');
 
+      let needsFollowUp = false;
+
       try {
         if (dataRef.current.pendingSync.template) {
           const snapshotTemplate = dataRef.current.template;
           const snapshotTs = dataRef.current.templateUpdatedAt || Date.now();
           await cloudSaveTemplate(cfg, snapshotTemplate, snapshotTs, options);
 
-          setDataState((prev) => {
-            const stillSame = prev.templateUpdatedAt === snapshotTs;
-            const nextPending = {
+          const latest = dataRef.current;
+          const nextPending = {
+            ...latest.pendingSync,
+            template: latest.templateUpdatedAt === snapshotTs ? false : latest.pendingSync.template,
+          };
+          savePendingSyncToStorage(nextPending);
+          dataRef.current = { ...latest, pendingSync: nextPending };
+          setDataState((prev) => ({
+            ...prev,
+            pendingSync: {
               ...prev.pendingSync,
-              template: stillSame ? false : prev.pendingSync.template,
-            };
-            savePendingSyncToStorage(nextPending);
-            return { ...prev, pendingSync: nextPending };
-          });
+              template: prev.templateUpdatedAt === snapshotTs ? false : prev.pendingSync.template,
+            },
+          }));
         }
 
         const datesToPush = [...dataRef.current.pendingSync.dates];
@@ -282,23 +324,32 @@ function MainApp() {
           const snapshotTs = dataRef.current.entriesUpdatedAt[date] || Date.now();
           await cloudSaveEntry(cfg, date, snapshotEntry, snapshotTs, options);
 
-          setDataState((prev) => {
-            const stillSame = (prev.entriesUpdatedAt[date] || 0) === snapshotTs;
-            const nextDates = stillSame
-              ? prev.pendingSync.dates.filter((d) => d !== date)
-              : prev.pendingSync.dates;
-            const nextPending = {
+          const latest = dataRef.current;
+          const stillSame = (latest.entriesUpdatedAt[date] || 0) === snapshotTs;
+          const nextPending = {
+            ...latest.pendingSync,
+            dates: stillSame
+              ? latest.pendingSync.dates.filter((d) => d !== date)
+              : latest.pendingSync.dates,
+          };
+          savePendingSyncToStorage(nextPending);
+          dataRef.current = { ...latest, pendingSync: nextPending };
+          setDataState((prev) => ({
+            ...prev,
+            pendingSync: {
               ...prev.pendingSync,
-              dates: nextDates,
-            };
-            savePendingSyncToStorage(nextPending);
-            return { ...prev, pendingSync: nextPending };
-          });
+              dates:
+                (prev.entriesUpdatedAt[date] || 0) === snapshotTs
+                  ? prev.pendingSync.dates.filter((d) => d !== date)
+                  : prev.pendingSync.dates,
+            },
+          }));
         }
 
         setLastCloudError(null);
         const remaining = dataRef.current.pendingSync;
         if (remaining.template || remaining.dates.length > 0) {
+          needsFollowUp = true;
           setSyncStatus('saving');
         } else {
           setSyncStatus('synced');
@@ -313,6 +364,15 @@ function MainApp() {
         }
       } finally {
         flushingRef.current = false;
+        if (needsFollowUp && !options?.keepalive && navigator.onLine && cloudConfigRef.current) {
+          if (debounceTimerRef.current !== null) {
+            window.clearTimeout(debounceTimerRef.current);
+          }
+          debounceTimerRef.current = window.setTimeout(() => {
+            debounceTimerRef.current = null;
+            void flushPendingSync();
+          }, 500);
+        }
       }
     },
     [showToast]
@@ -405,27 +465,54 @@ function MainApp() {
           dataRef.current = mergedState;
 
           if (mergeResult.pushTemplate) {
-            await cloudSaveTemplate(
-              cfg,
-              mergedState.template,
-              mergedState.templateUpdatedAt || Date.now()
-            );
+            const pushedTplTs = mergedState.templateUpdatedAt || Date.now();
+            await cloudSaveTemplate(cfg, mergedState.template, pushedTplTs);
+            const latest = dataRef.current;
+            const nextPending = {
+              ...latest.pendingSync,
+              template:
+                latest.templateUpdatedAt === pushedTplTs ? false : latest.pendingSync.template,
+            };
+            savePendingSyncToStorage(nextPending);
+            dataRef.current = { ...latest, pendingSync: nextPending };
+            setDataState((prev) => ({
+              ...prev,
+              pendingSync: {
+                ...prev.pendingSync,
+                template:
+                  prev.templateUpdatedAt === pushedTplTs ? false : prev.pendingSync.template,
+              },
+            }));
           }
           for (const date of mergeResult.pushDates) {
-            await cloudSaveEntry(
-              cfg,
-              date,
-              mergedState.entries[date] ?? {},
-              mergedState.entriesUpdatedAt[date] || Date.now()
-            );
+            const pushedDateTs = mergedState.entriesUpdatedAt[date] || Date.now();
+            await cloudSaveEntry(cfg, date, mergedState.entries[date] ?? {}, pushedDateTs);
+            const latest = dataRef.current;
+            const stillSame = (latest.entriesUpdatedAt[date] || 0) === pushedDateTs;
+            const nextPending = {
+              ...latest.pendingSync,
+              dates: stillSame
+                ? latest.pendingSync.dates.filter((d) => d !== date)
+                : latest.pendingSync.dates,
+            };
+            savePendingSyncToStorage(nextPending);
+            dataRef.current = { ...latest, pendingSync: nextPending };
+            setDataState((prev) => ({
+              ...prev,
+              pendingSync: {
+                ...prev.pendingSync,
+                dates:
+                  (prev.entriesUpdatedAt[date] || 0) === pushedDateTs
+                    ? prev.pendingSync.dates.filter((d) => d !== date)
+                    : prev.pendingSync.dates,
+              },
+            }));
           }
-
-          const cleanPending = { template: false, dates: [] };
-          savePendingSyncToStorage(cleanPending);
-          setDataState((prev) => ({ ...prev, pendingSync: cleanPending }));
         }
 
-        setSyncStatus('synced');
+        const stillPending =
+          dataRef.current.pendingSync.template || dataRef.current.pendingSync.dates.length > 0;
+        setSyncStatus(stillPending ? 'saving' : 'synced');
         setLastCloudError(null);
         return true;
       } catch (err) {
@@ -685,7 +772,7 @@ function MainApp() {
     showToast('Masuk dalam Mode Offline Lokal.', 'info');
   }, [showToast]);
 
-  const handleLogout = useCallback(async () => {
+  const executeLogout = useCallback(async () => {
     const cfg = cloudConfigRef.current;
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
@@ -709,6 +796,9 @@ function MainApp() {
     setOfflineMode(false);
     setLastCloudError(null);
     setActiveCell(null);
+    setMultiSelectMode(false);
+    setSelectedCellKeys(new Set());
+    setUndoStack([]);
     setSearchQuery('');
     setCloudModalOpen(false);
 
@@ -723,6 +813,16 @@ function MainApp() {
     dataRef.current = emptyState;
     showToast('Anda telah keluar dari akun.', 'info');
   }, [flushPendingSync, showToast]);
+
+  const handleLogout = useCallback(async () => {
+    const pending = dataRef.current.pendingSync;
+    const hasUnsynced = pending.template || pending.dates.length > 0;
+    if (cloudConfigRef.current && !navigator.onLine && hasUnsynced) {
+      setConfirmDialog({ type: 'logout-unsynced' });
+      return;
+    }
+    await executeLogout();
+  }, [executeLogout]);
 
   const handleChangeCloudPin = useCallback(
     async (oldPin: string, newPin: string): Promise<boolean> => {
@@ -844,11 +944,67 @@ function MainApp() {
     [updateTemplate]
   );
 
+  // --- Riwayat Undo (Urungkan) ---
+  const pushUndoSnapshot = useCallback((date: string) => {
+    const prevEntry = { ...(dataRef.current.entries[date] ?? {}) };
+    setUndoStack((prev) => {
+      const next = [...prev, { date, entry: prevEntry }];
+      return next.length > MAX_UNDO_STEPS ? next.slice(next.length - MAX_UNDO_STEPS) : next;
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const snapshot = prev[prev.length - 1];
+      const nextStack = prev.slice(0, -1);
+
+      const now = Date.now();
+      setDataState((curr) => {
+        const nextEntries = { ...curr.entries, [snapshot.date]: { ...snapshot.entry } };
+        const nextEntriesUpdatedAt = { ...curr.entriesUpdatedAt, [snapshot.date]: now };
+        const nextPending = cloudConfigRef.current
+          ? {
+              ...curr.pendingSync,
+              dates: curr.pendingSync.dates.includes(snapshot.date)
+                ? curr.pendingSync.dates
+                : [...curr.pendingSync.dates, snapshot.date],
+            }
+          : curr.pendingSync;
+
+        saveEntriesToStorage(nextEntries, nextEntriesUpdatedAt);
+        if (cloudConfigRef.current) {
+          savePendingSyncToStorage(nextPending);
+        }
+
+        const nextState: AppDataState = {
+          ...curr,
+          entries: nextEntries,
+          entriesUpdatedAt: nextEntriesUpdatedAt,
+          pendingSync: nextPending,
+        };
+        dataRef.current = nextState;
+        return nextState;
+      });
+
+      if (snapshot.date !== activeDate) {
+        setActiveDate(snapshot.date);
+      }
+      scheduleDebouncedSync();
+      showToast('Perubahan terakhir berhasil diurungkan.', 'info');
+      return nextStack;
+    });
+  }, [activeDate, scheduleDebouncedSync, showToast]);
+
   // --- Handler Perubahan Data Laci 2 (Catatan Harian & Warna Sel) ---
   const updateDateEntryBatch = useCallback(
-    (patch: Record<string, string | null>) => {
+    (patch: Record<string, string | null>, options?: { recordUndo?: boolean }) => {
       const entriesToApply = Object.entries(patch);
       if (entriesToApply.length === 0) return;
+
+      if (options?.recordUndo) {
+        pushUndoSnapshot(activeDate);
+      }
 
       const now = Date.now();
       const targetDate = activeDate;
@@ -881,7 +1037,10 @@ function MainApp() {
             }
           : prev.pendingSync;
 
-        saveEntriesToStorage(nextEntries, nextEntriesUpdatedAt);
+        const savedOk = saveEntriesToStorage(nextEntries, nextEntriesUpdatedAt);
+        if (!savedOk) {
+          showToast('Penyimpanan browser penuh. Cadangkan data lewat menu Ekspor.', 'error');
+        }
         if (cloudConfigRef.current) {
           savePendingSyncToStorage(nextPending);
         }
@@ -897,21 +1056,64 @@ function MainApp() {
       });
       scheduleDebouncedSync();
     },
-    [activeDate, scheduleDebouncedSync]
+    [activeDate, pushUndoSnapshot, scheduleDebouncedSync, showToast]
   );
 
   const handleCellChange = useCallback(
     (rowId: string, colId: string, value: string) => {
-      updateDateEntryBatch({ [makeCellKey(rowId, colId)]: value });
+      const key = makeCellKey(rowId, colId);
+      const now = Date.now();
+      const shouldSnapshot =
+        lastTypingUndoRef.current.cellKey !== `${activeDate}:${key}` ||
+        now - lastTypingUndoRef.current.at > 1500;
+      lastTypingUndoRef.current = { cellKey: `${activeDate}:${key}`, at: now };
+      updateDateEntryBatch({ [key]: value }, { recordUndo: shouldSnapshot });
     },
-    [updateDateEntryBatch]
+    [activeDate, updateDateEntryBatch]
   );
 
   const handleCellColorChange = useCallback(
     (rowId: string, colId: string, colorId: string) => {
-      updateDateEntryBatch({ [makeCellColorKey(rowId, colId)]: colorId || null });
+      updateDateEntryBatch(
+        { [makeCellColorKey(rowId, colId)]: colorId || null },
+        { recordUndo: true }
+      );
     },
     [updateDateEntryBatch]
+  );
+
+  // Navigasi cepat sel aktif (↓ / → / Enter / Tab) mengikuti baris yang sedang tampil
+  const handleStepCell = useCallback(
+    (dRow: number, dCol: number) => {
+      if (!activeCell) return;
+      const tpl = dataRef.current.template;
+      const q = searchQuery.trim().toLowerCase();
+      const rows = q ? tpl.rows.filter((r) => r.label.toLowerCase().includes(q)) : tpl.rows;
+      const cols = tpl.columns;
+      if (rows.length === 0 || cols.length === 0) return;
+
+      const curR = rows.findIndex((r) => r.id === activeCell.rowId);
+      const curC = cols.findIndex((c) => c.id === activeCell.colId);
+      if (curR === -1 || curC === -1) return;
+
+      let nextR = curR + dRow;
+      let nextC = curC + dCol;
+
+      if (dCol !== 0) {
+        if (nextC >= cols.length) {
+          nextC = 0;
+          nextR = Math.min(rows.length - 1, curR + 1);
+        } else if (nextC < 0) {
+          nextC = cols.length - 1;
+          nextR = Math.max(0, curR - 1);
+        }
+      } else {
+        nextR = Math.max(0, Math.min(rows.length - 1, nextR));
+      }
+
+      setActiveCell({ rowId: rows[nextR].id, colId: cols[nextC].id });
+    },
+    [activeCell, searchQuery]
   );
 
   // --- Pilih Beberapa Sel (Multi-Select, Salin, Tempel, Hapus, Warna) ---
@@ -1081,11 +1283,14 @@ function MainApp() {
       }
 
       if (pastedCount > 0) {
-        updateDateEntryBatch(patch);
-        showToast(`${pastedCount} sel berhasil ditempel.`, 'success');
+        updateDateEntryBatch(patch, { recordUndo: true });
+        showToast(`${pastedCount} sel berhasil ditempel.`, 'success', {
+          label: 'Urungkan',
+          onClick: handleUndo,
+        });
       }
     },
-    [copiedCells, showToast, updateDateEntryBatch]
+    [copiedCells, handleUndo, showToast, updateDateEntryBatch]
   );
 
   const handlePasteToSelected = useCallback(() => {
@@ -1107,8 +1312,11 @@ function MainApp() {
         }
       }
       if (count > 0) {
-        updateDateEntryBatch(patch);
-        showToast(`${count} sel berhasil ditempel.`, 'success');
+        updateDateEntryBatch(patch, { recordUndo: true });
+        showToast(`${count} sel berhasil ditempel.`, 'success', {
+          label: 'Urungkan',
+          onClick: handleUndo,
+        });
       }
       return;
     }
@@ -1130,7 +1338,7 @@ function MainApp() {
         colId: tpl.columns[leftCol].id,
       });
     }
-  }, [copiedCells, pasteBlockAtCoord, selectedCellKeys, showToast, updateDateEntryBatch]);
+  }, [copiedCells, handleUndo, pasteBlockAtCoord, selectedCellKeys, showToast, updateDateEntryBatch]);
 
   const handleClearSelectedCells = useCallback(() => {
     if (selectedCellKeys.size === 0) return;
@@ -1139,9 +1347,12 @@ function MainApp() {
       patch[key] = '';
     }
     const count = selectedCellKeys.size;
-    updateDateEntryBatch(patch);
-    showToast(`Isi ${count} sel berhasil dihapus.`, 'info');
-  }, [selectedCellKeys, showToast, updateDateEntryBatch]);
+    updateDateEntryBatch(patch, { recordUndo: true });
+    showToast(`Isi ${count} sel dihapus.`, 'info', {
+      label: 'Urungkan',
+      onClick: handleUndo,
+    });
+  }, [handleUndo, selectedCellKeys, showToast, updateDateEntryBatch]);
 
   const handleColorSelectedCells = useCallback(
     (colorId: string) => {
@@ -1150,18 +1361,26 @@ function MainApp() {
       for (const key of selectedCellKeys) {
         patch[`__bg__${key}`] = colorId || null;
       }
-      updateDateEntryBatch(patch);
+      updateDateEntryBatch(patch, { recordUndo: true });
     },
     [selectedCellKeys, updateDateEntryBatch]
   );
 
-  // Pintasan keyboard desktop saat Mode Pilih Banyak aktif
+  // Pintasan keyboard desktop global (Ctrl+Z Undo & aksi Multi-Select)
   useEffect(() => {
-    if (!multiSelectMode) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+        return;
+      }
+
+      if (!multiSelectMode) return;
       if (e.key === 'Escape') {
         handleExitMultiSelect();
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1183,7 +1402,9 @@ function MainApp() {
     handleCopySelectedCells,
     handleExitMultiSelect,
     handlePasteToSelected,
+    handleUndo,
     multiSelectMode,
+    undoStack.length,
   ]);
 
   // --- Salin Kemarin ---
@@ -1191,6 +1412,7 @@ function MainApp() {
     (sourceDate: string) => {
       const sourceEntry = dataRef.current.entries[sourceDate];
       if (!sourceEntry) return;
+      pushUndoSnapshot(activeDate);
       const now = Date.now();
       const targetDate = activeDate;
 
@@ -1223,9 +1445,12 @@ function MainApp() {
       });
 
       scheduleDebouncedSync();
-      showToast(`Catatan dari ${formatDisplayDateShort(sourceDate)} berhasil disalin.`, 'success');
+      showToast(`Catatan dari ${formatDisplayDateShort(sourceDate)} disalin.`, 'success', {
+        label: 'Urungkan',
+        onClick: handleUndo,
+      });
     },
-    [activeDate, scheduleDebouncedSync, showToast]
+    [activeDate, handleUndo, pushUndoSnapshot, scheduleDebouncedSync, showToast]
   );
 
   const handleCopyYesterdayClick = useCallback(() => {
@@ -1338,6 +1563,13 @@ function MainApp() {
         columns: tpl.columns.filter((c) => c.id !== colId),
       }));
       setActiveCell((prev) => (prev?.colId === colId ? null : prev));
+      setSelectedCellKeys((prev) => {
+        const next = new Set<string>();
+        for (const k of prev) {
+          if (!k.endsWith(`__${colId}`)) next.add(k);
+        }
+        return next;
+      });
       showToast('Kolom berhasil dihapus.', 'info');
     } else if (confirmDialog.type === 'delete-row') {
       const rowId = confirmDialog.id;
@@ -1346,15 +1578,24 @@ function MainApp() {
         rows: tpl.rows.filter((r) => r.id !== rowId),
       }));
       setActiveCell((prev) => (prev?.rowId === rowId ? null : prev));
+      setSelectedCellKeys((prev) => {
+        const next = new Set<string>();
+        for (const k of prev) {
+          if (!k.startsWith(`${rowId}__`)) next.add(k);
+        }
+        return next;
+      });
       showToast('Baris berhasil dihapus.', 'info');
     } else if (confirmDialog.type === 'copy-yesterday') {
       executeCopyFromDate(confirmDialog.yesterdayDate);
     } else if (confirmDialog.type === 'restore-json') {
       void executeRestoreJson(confirmDialog.payload);
+    } else if (confirmDialog.type === 'logout-unsynced') {
+      void executeLogout();
     }
 
     setConfirmDialog(null);
-  }, [confirmDialog, executeCopyFromDate, executeRestoreJson, showToast, updateTemplate]);
+  }, [confirmDialog, executeCopyFromDate, executeLogout, executeRestoreJson, showToast, updateTemplate]);
 
   const confirmModalContent = useMemo(() => {
     if (!confirmDialog) return null;
@@ -1382,6 +1623,15 @@ function MainApp() {
         danger: false,
       };
     }
+    if (confirmDialog.type === 'logout-unsynced') {
+      return {
+        title: 'Ada Perubahan Belum Tersinkron',
+        description:
+          'Perangkat sedang offline dan masih ada catatan yang belum terkirim ke Cloud. Jika Anda keluar akun sekarang, perubahan offline tersebut akan hilang. Tetap keluar?',
+        confirmLabel: 'Tetap Keluar',
+        danger: true,
+      };
+    }
     return {
       title: 'Pulihkan Backup JSON?',
       description:
@@ -1393,15 +1643,34 @@ function MainApp() {
 
   const activeEntry = dataState.entries[activeDate] ?? {};
 
+  const activeEvaluatedMap = useMemo(
+    () => evaluateTableFormulas(dataState.template, activeEntry),
+    [dataState.template, activeEntry]
+  );
+
+  const selectedNumericStats = useMemo<SelectionNumericStats | null>(() => {
+    if (!multiSelectMode || selectedCellKeys.size < 2) return null;
+    let count = 0;
+    let sum = 0;
+    for (const key of selectedCellKeys) {
+      const cell = activeEvaluatedMap.get(key);
+      if (cell && !cell.isError && cell.numericValue !== null) {
+        sum += cell.numericValue;
+        count++;
+      }
+    }
+    if (count < 2) return null;
+    return { count, sum, avg: sum / count };
+  }, [activeEvaluatedMap, multiSelectMode, selectedCellKeys]);
+
   const activeCellInfo = useMemo(() => {
     if (!activeCell) return null;
     const rowIndex = dataState.template.rows.findIndex((r) => r.id === activeCell.rowId);
     const colIndex = dataState.template.columns.findIndex((c) => c.id === activeCell.colId);
     if (rowIndex === -1 || colIndex === -1) return null;
 
-    const evaluated = evaluateTableFormulas(dataState.template, activeEntry);
     const cellKey = makeCellKey(activeCell.rowId, activeCell.colId);
-    const evalCell = evaluated.get(cellKey);
+    const evalCell = activeEvaluatedMap.get(cellKey);
     const colorId = activeEntry[makeCellColorKey(activeCell.rowId, activeCell.colId)] ?? '';
 
     return {
@@ -1416,7 +1685,7 @@ function MainApp() {
       isError: Boolean(evalCell?.isError),
       colorId,
     };
-  }, [activeCell, activeEntry, dataState.template]);
+  }, [activeCell, activeEntry, activeEvaluatedMap, dataState.template]);
 
   // Wajib login pertama kali bila belum masuk akun Cloud & belum memilih mode offline
   if (!cloudConfig && !offlineMode) {
@@ -1446,6 +1715,8 @@ function MainApp() {
         syncStatus={syncStatus}
         searchQuery={searchQuery}
         canInstallPwa={Boolean(installPrompt)}
+        canUndo={undoStack.length > 0}
+        compactMobile={Boolean(activeCellInfo || multiSelectMode)}
         themeMode={themeMode}
         onPrevDate={() => handleChangeActiveDate(shiftDateStr(activeDate, -1))}
         onNextDate={() => handleChangeActiveDate(shiftDateStr(activeDate, 1))}
@@ -1455,6 +1726,7 @@ function MainApp() {
         onOpenCloudModal={() => setCloudModalOpen(true)}
         onOpenExportModal={() => setExportModalOpen(true)}
         onInstallPwa={() => void handleInstallPwa()}
+        onUndo={handleUndo}
         onCycleTheme={handleCycleTheme}
         onSearchChange={setSearchQuery}
         onCopyYesterday={handleCopyYesterdayClick}
@@ -1464,6 +1736,7 @@ function MainApp() {
         <MultiSelectToolbar
           selectedCount={selectedCellKeys.size}
           hasClipboard={Boolean(copiedCells && copiedCells.items.length > 0)}
+          numericStats={selectedNumericStats}
           onSelectAll={handleSelectAllVisibleCells}
           onCopy={handleCopySelectedCells}
           onPaste={handlePasteToSelected}
@@ -1495,6 +1768,7 @@ function MainApp() {
             onSelectColor={(colorId) =>
               handleCellColorChange(activeCellInfo.rowId, activeCellInfo.colId, colorId)
             }
+            onStepCell={handleStepCell}
             onEnterMultiSelect={() =>
               handleStartMultiSelect({
                 rowId: activeCellInfo.rowId,
@@ -1525,6 +1799,7 @@ function MainApp() {
           onStartMultiSelect={handleStartMultiSelect}
           onToggleSelectCell={handleToggleSelectCell}
           onSelectRangeTo={handleSelectRangeTo}
+          onStepCell={handleStepCell}
           onCellChange={handleCellChange}
           onColumnLabelChange={handleColumnLabelChange}
           onRowLabelChange={handleRowLabelChange}
