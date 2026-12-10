@@ -18,6 +18,7 @@ interface TopBarProps {
   activeDate: string;
   isLocked: boolean;
   cloudConnected: boolean;
+  username?: string;
   syncStatus: SyncStatus;
   searchQuery: string;
   canInstallPwa: boolean;
@@ -37,6 +38,7 @@ export function TopBar({
   activeDate,
   isLocked,
   cloudConnected,
+  username,
   syncStatus,
   searchQuery,
   canInstallPwa,
@@ -85,11 +87,14 @@ export function TopBar({
               <button
                 type="button"
                 onClick={onOpenCloudModal}
-                className={`inline-flex max-w-[175px] items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusConfig.badge}`}
-                title={statusConfig.label}
+                className={`inline-flex max-w-[190px] items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusConfig.badge}`}
+                title={`${username ? `@${username} · ` : ''}${statusConfig.label}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${statusConfig.dot}`} />
-                <span className="truncate">{statusConfig.label}</span>
+                <span className="truncate">
+                  {username ? `@${username} · ` : ''}
+                  {statusConfig.label}
+                </span>
               </button>
             )}
           </div>

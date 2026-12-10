@@ -1,24 +1,26 @@
 /**
- * Backend Google Apps Script untuk PWA Catatan Tabel Harian
+ * Backend Google Apps Script (Multi-User) untuk PWA Catatan Tabel Harian
  *
- * Cara pasang:
- * 1. Buat Google Sheets baru -> Extensions -> Apps Script.
- * 2. Tempel seluruh isi file ini ke Code.gs lalu Simpan.
- * 3. Klik Deploy -> New deployment -> Web app:
- *    - Execute as: Me
- *    - Who has access: Anyone
- * 4. Salin URL Web App (/exec) ke menu Pengaturan Cloud di aplikasi.
- * 5. PIN tidak perlu ditulis di sini: PIN pertama yang Anda masukkan
- *    dari aplikasi otomatis disimpan (ter-hash SHA-256) di Script Properties.
+ * Setiap pengguna memiliki Nama Pengguna (username) + PIN sendiri.
+ * Seluruh kerangka tabel & catatan setiap pengguna disimpan terpisah
+ * di dalam 1 Google Sheets yang sama (3 tab otomatis: Users, Meta, Entries).
  *
- * Jika lupa PIN: jalankan fungsi resetPin() sekali dari editor Apps Script
- * (data catatan di Spreadsheet tidak akan terhapus).
+ * Cara pasang / update:
+ * 1. Buka Google Sheets -> Extensions -> Apps Script.
+ * 2. Ganti seluruh isi Code.gs dengan kode ini lalu Save.
+ * 3. Jika sudah pernah deploy:
+ *    Klik Deploy -> Manage deployments -> ikon Pensil (Edit) -> Version: New version -> Deploy
+ *    (agar URL /exec tetap sama).
+ *    Jika belum pernah deploy:
+ *    Deploy -> New deployment -> Web app (Execute as: Me, Who has access: Anyone).
+ *
+ * Reset PIN pengguna (jika ada yang lupa):
+ * Jalankan resetUserPin('namauser', '1234') dari editor Apps Script.
  */
 
+const SHEET_USERS = 'Users';
 const SHEET_META = 'Meta';
 const SHEET_ENTRIES = 'Entries';
-const PROP_PIN_HASH = 'CATATAN_PIN_HASH';
-const PROP_PIN_SALT = 'CATATAN_PIN_SALT';
 const MIN_PIN_LENGTH = 4;
 
 function doPost(e) {
@@ -26,8 +28,16 @@ function doPost(e) {
   lock.waitLock(15000);
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    const pin = String(body.pin || '').trim();
     const action = String(body.action || '');
+    const username = normalizeUsername(body.username);
+    const pin = String(body.pin || '').trim();
+
+    if (!username) {
+      return jsonOut({
+        ok: false,
+        error: 'Nama pengguna wajib diisi (3-32 karakter: huruf, angka, titik, _ atau -).',
+      });
+    }
 
     if (pin.length < MIN_PIN_LENGTH) {
       return jsonOut({
@@ -36,9 +46,30 @@ function doPost(e) {
       });
     }
 
-    const pinCheck = verifyOrInitializePin(pin);
-    if (!pinCheck.ok) {
-      return jsonOut({ ok: false, error: pinCheck.error });
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const usersSheet = getOrCreateSheet(ss, SHEET_USERS, ['username', 'pinSalt', 'pinHash', 'createdAt']);
+    const metaSheet = getOrCreateSheet(ss, SHEET_META, ['username', 'key', 'value', 'updatedAt']);
+    const entriesSheet = getOrCreateSheet(ss, SHEET_ENTRIES, ['username', 'date', 'entry', 'updatedAt']);
+
+    if (action === 'register') {
+      const existing = findUser(usersSheet, username);
+      if (existing) {
+        return jsonOut({
+          ok: false,
+          error: 'Nama pengguna "' + username + '" sudah terdaftar. Silakan masuk atau pilih nama lain.',
+        });
+      }
+      createUser(usersSheet, username, pin);
+      return jsonOut({
+        ok: true,
+        username: username,
+        registered: true,
+      });
+    }
+
+    const auth = verifyUser(usersSheet, username, pin);
+    if (!auth.ok) {
+      return jsonOut({ ok: false, error: auth.error });
     }
 
     if (action === 'change_pin') {
@@ -49,20 +80,16 @@ function doPost(e) {
           error: 'PIN baru minimal ' + MIN_PIN_LENGTH + ' karakter.',
         });
       }
-      storePin(newPin);
+      updateUserPin(usersSheet, auth.rowIndex, newPin);
       return jsonOut({ ok: true });
     }
 
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const metaSheet = getOrCreateSheet(ss, SHEET_META, ['key', 'value', 'updatedAt']);
-    const entriesSheet = getOrCreateSheet(ss, SHEET_ENTRIES, ['date', 'entry', 'updatedAt']);
-
     if (action === 'load') {
-      const meta = readTemplate(metaSheet);
-      const entryData = readEntries(entriesSheet);
+      const meta = readUserTemplate(metaSheet, username);
+      const entryData = readUserEntries(entriesSheet, username);
       return jsonOut({
         ok: true,
-        pinInitialized: pinCheck.initialized,
+        username: username,
         template: meta.template,
         templateUpdatedAt: meta.templateUpdatedAt,
         entries: entryData.entries,
@@ -71,7 +98,7 @@ function doPost(e) {
     }
 
     if (action === 'save_template') {
-      writeTemplate(metaSheet, body.template, Number(body.updatedAt) || Date.now());
+      writeUserTemplate(metaSheet, username, body.template, Number(body.updatedAt) || Date.now());
       return jsonOut({ ok: true });
     }
 
@@ -79,8 +106,9 @@ function doPost(e) {
       if (!body.date) {
         return jsonOut({ ok: false, error: 'Tanggal wajib diisi.' });
       }
-      upsertEntry(
+      upsertUserEntry(
         entriesSheet,
+        username,
         String(body.date),
         body.entry || {},
         Number(body.updatedAt) || Date.now()
@@ -90,8 +118,8 @@ function doPost(e) {
 
     if (action === 'save_all') {
       const ts = Number(body.updatedAt) || Date.now();
-      writeTemplate(metaSheet, body.template, ts);
-      replaceAllEntries(entriesSheet, body.entries || {}, ts);
+      writeUserTemplate(metaSheet, username, body.template, ts);
+      replaceAllUserEntries(entriesSheet, username, body.entries || {}, ts);
       return jsonOut({ ok: true });
     }
 
@@ -104,41 +132,72 @@ function doPost(e) {
 }
 
 /**
- * Jalankan fungsi ini dari editor Apps Script hanya jika Anda lupa PIN.
- * Data catatan di Spreadsheet tidak akan terhapus; Anda bisa mengatur PIN baru dari aplikasi.
+ * Helper admin di editor Apps Script jika ada pengguna yang lupa PIN.
+ * Contoh panggil: resetUserPin('budi', '1234')
  */
-function resetPin() {
-  const props = PropertiesService.getScriptProperties();
-  props.deleteProperty(PROP_PIN_HASH);
-  props.deleteProperty(PROP_PIN_SALT);
+function resetUserPin(targetUsername, newPin) {
+  const uname = normalizeUsername(targetUsername);
+  const cleanPin = String(newPin || '').trim();
+  if (!uname || cleanPin.length < MIN_PIN_LENGTH) {
+    throw new Error('Username tidak valid atau PIN baru kurang dari ' + MIN_PIN_LENGTH + ' karakter.');
+  }
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const usersSheet = getOrCreateSheet(ss, SHEET_USERS, ['username', 'pinSalt', 'pinHash', 'createdAt']);
+  const user = findUser(usersSheet, uname);
+  if (!user) {
+    throw new Error('Pengguna "' + uname + '" tidak ditemukan.');
+  }
+  updateUserPin(usersSheet, user.rowIndex, cleanPin);
 }
 
-function verifyOrInitializePin(pin) {
-  const props = PropertiesService.getScriptProperties();
-  const savedHash = props.getProperty(PROP_PIN_HASH);
-  const savedSalt = props.getProperty(PROP_PIN_SALT);
-
-  if (!savedHash || !savedSalt) {
-    storePin(pin);
-    return { ok: true, initialized: true };
-  }
-
-  const candidateHash = hashPin(savedSalt, pin);
-  if (candidateHash !== savedHash) {
-    return { ok: false, error: 'PIN Rahasia salah. Periksa kembali PIN Anda.' };
-  }
-
-  return { ok: true, initialized: false };
+function normalizeUsername(raw) {
+  const cleaned = String(raw || '')
+    .trim()
+    .toLowerCase();
+  if (!/^[a-z0-9._-]{3,32}$/.test(cleaned)) return '';
+  return cleaned;
 }
 
-function storePin(pin) {
-  const props = PropertiesService.getScriptProperties();
+function findUser(sheet, username) {
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim().toLowerCase() === username) {
+      return {
+        rowIndex: i + 1,
+        username: username,
+        salt: String(rows[i][1] || ''),
+        hash: String(rows[i][2] || ''),
+      };
+    }
+  }
+  return null;
+}
+
+function createUser(sheet, username, pin) {
   const salt = Utilities.getUuid();
   const hash = hashPin(salt, pin);
-  props.setProperties({
-    [PROP_PIN_SALT]: salt,
-    [PROP_PIN_HASH]: hash,
-  });
+  sheet.appendRow([username, salt, hash, Date.now()]);
+}
+
+function updateUserPin(sheet, rowIndex, newPin) {
+  const salt = Utilities.getUuid();
+  const hash = hashPin(salt, newPin);
+  sheet.getRange(rowIndex, 2, 1, 2).setValues([[salt, hash]]);
+}
+
+function verifyUser(sheet, username, pin) {
+  const user = findUser(sheet, username);
+  if (!user) {
+    return {
+      ok: false,
+      error: 'Akun "' + username + '" tidak ditemukan. Periksa nama pengguna atau daftar akun baru.',
+    };
+  }
+  const candidateHash = hashPin(user.salt, pin);
+  if (candidateHash !== user.hash) {
+    return { ok: false, error: 'PIN Rahasia salah. Periksa kembali PIN Anda.' };
+  }
+  return { ok: true, rowIndex: user.rowIndex };
 }
 
 function hashPin(salt, pin) {
@@ -159,69 +218,103 @@ function getOrCreateSheet(ss, name, headers) {
   if (!sheet) {
     sheet = ss.insertSheet(name);
     sheet.appendRow(headers);
+    return sheet;
+  }
+  // Migrasi otomatis bila header lama belum punya kolom 'username'
+  const lastCol = sheet.getLastColumn();
+  if (lastCol === 0) {
+    sheet.appendRow(headers);
+    return sheet;
+  }
+  const firstHeader = String(sheet.getRange(1, 1).getValue() || '').trim();
+  if (firstHeader !== headers[0]) {
+    sheet.clearContents();
+    sheet.appendRow(headers);
   }
   return sheet;
 }
 
-function readTemplate(sheet) {
+function readUserTemplate(sheet, username) {
   const rows = sheet.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
-    if (rows[i][0] === 'template' && rows[i][1]) {
+    if (
+      String(rows[i][0] || '').trim().toLowerCase() === username &&
+      rows[i][1] === 'template' &&
+      rows[i][2]
+    ) {
       return {
-        template: JSON.parse(rows[i][1]),
-        templateUpdatedAt: Number(rows[i][2]) || 0,
+        template: JSON.parse(rows[i][2]),
+        templateUpdatedAt: Number(rows[i][3]) || 0,
       };
     }
   }
   return { template: null, templateUpdatedAt: 0 };
 }
 
-function writeTemplate(sheet, template, updatedAt) {
+function writeUserTemplate(sheet, username, template, updatedAt) {
   const rows = sheet.getDataRange().getValues();
   const payload = JSON.stringify(template || { columns: [], rows: [] });
   for (let i = 1; i < rows.length; i++) {
-    if (rows[i][0] === 'template') {
-      sheet.getRange(i + 1, 2, 1, 2).setValues([[payload, updatedAt]]);
+    if (
+      String(rows[i][0] || '').trim().toLowerCase() === username &&
+      rows[i][1] === 'template'
+    ) {
+      sheet.getRange(i + 1, 3, 1, 2).setValues([[payload, updatedAt]]);
       return;
     }
   }
-  sheet.appendRow(['template', payload, updatedAt]);
+  sheet.appendRow([username, 'template', payload, updatedAt]);
 }
 
-function readEntries(sheet) {
+function readUserEntries(sheet, username) {
   const rows = sheet.getDataRange().getValues();
   const entries = {};
   const entriesUpdatedAt = {};
   for (let i = 1; i < rows.length; i++) {
-    const date = String(rows[i][0] || '').trim();
+    if (String(rows[i][0] || '').trim().toLowerCase() !== username) continue;
+    const date = String(rows[i][1] || '').trim();
     if (!date) continue;
-    entries[date] = rows[i][1] ? JSON.parse(rows[i][1]) : {};
-    entriesUpdatedAt[date] = Number(rows[i][2]) || 0;
+    entries[date] = rows[i][2] ? JSON.parse(rows[i][2]) : {};
+    entriesUpdatedAt[date] = Number(rows[i][3]) || 0;
   }
   return { entries: entries, entriesUpdatedAt: entriesUpdatedAt };
 }
 
-function upsertEntry(sheet, date, entry, updatedAt) {
+function upsertUserEntry(sheet, username, date, entry, updatedAt) {
   const rows = sheet.getDataRange().getValues();
   const payload = JSON.stringify(entry || {});
   for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]).trim() === date) {
-      sheet.getRange(i + 1, 2, 1, 2).setValues([[payload, updatedAt]]);
+    if (
+      String(rows[i][0] || '').trim().toLowerCase() === username &&
+      String(rows[i][1] || '').trim() === date
+    ) {
+      sheet.getRange(i + 1, 3, 1, 2).setValues([[payload, updatedAt]]);
       return;
     }
   }
-  sheet.appendRow([date, payload, updatedAt]);
+  sheet.appendRow([username, date, payload, updatedAt]);
 }
 
-function replaceAllEntries(sheet, entriesObj, updatedAt) {
-  sheet.clearContents();
-  sheet.appendRow(['date', 'entry', 'updatedAt']);
+function replaceAllUserEntries(sheet, username, entriesObj, updatedAt) {
+  const rows = sheet.getDataRange().getValues();
+  const keptRows = [];
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim().toLowerCase() !== username) {
+      keptRows.push(rows[i]);
+    }
+  }
+
   const dates = Object.keys(entriesObj).sort();
-  if (dates.length === 0) return;
-  const rows = dates.map(function (d) {
-    return [d, JSON.stringify(entriesObj[d] || {}), updatedAt];
-  });
-  sheet.getRange(2, 1, rows.length, 3).setValues(rows);
+  for (let i = 0; i < dates.length; i++) {
+    const d = dates[i];
+    keptRows.push([username, d, JSON.stringify(entriesObj[d] || {}), updatedAt]);
+  }
+
+  sheet.clearContents();
+  sheet.appendRow(['username', 'date', 'entry', 'updatedAt']);
+  if (keptRows.length > 0) {
+    sheet.getRange(2, 1, keptRows.length, 4).setValues(keptRows);
+  }
 }
 
 function jsonOut(obj) {

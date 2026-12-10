@@ -16,6 +16,7 @@ export const STORAGE_KEYS = {
   ENTRIES_UPDATED_AT: 'cth_entries_updated_at',
   PENDING_SYNC: 'cth_pending_sync',
   CLOUD_CONFIG: 'cth_cloud_config',
+  OFFLINE_MODE: 'cth_offline_mode',
 } as const;
 
 export function makeCellKey(rowId: string, colId: string): string {
@@ -77,8 +78,19 @@ export function loadCloudConfig(): CloudConfig | null {
     const raw = localStorage.getItem(STORAGE_KEYS.CLOUD_CONFIG);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CloudConfig>;
-    if (typeof parsed.url === 'string' && parsed.url.trim() && typeof parsed.pin === 'string' && parsed.pin.trim()) {
-      return { url: parsed.url.trim(), pin: parsed.pin };
+    if (
+      typeof parsed.url === 'string' &&
+      parsed.url.trim() &&
+      typeof parsed.username === 'string' &&
+      parsed.username.trim() &&
+      typeof parsed.pin === 'string' &&
+      parsed.pin.trim()
+    ) {
+      return {
+        url: parsed.url.trim(),
+        username: parsed.username.trim().toLowerCase(),
+        pin: parsed.pin,
+      };
     }
     return null;
   } catch {
@@ -89,12 +101,52 @@ export function loadCloudConfig(): CloudConfig | null {
 export function saveCloudConfig(config: CloudConfig): void {
   localStorage.setItem(
     STORAGE_KEYS.CLOUD_CONFIG,
-    JSON.stringify({ url: config.url.trim(), pin: config.pin })
+    JSON.stringify({
+      url: config.url.trim(),
+      username: config.username.trim().toLowerCase(),
+      pin: config.pin,
+    })
   );
+  localStorage.removeItem(STORAGE_KEYS.OFFLINE_MODE);
 }
 
 export function clearCloudConfig(): void {
   localStorage.removeItem(STORAGE_KEYS.CLOUD_CONFIG);
+}
+
+export function loadOfflineModeFlag(): boolean {
+  return localStorage.getItem(STORAGE_KEYS.OFFLINE_MODE) === '1';
+}
+
+export function setOfflineModeFlag(enabled: boolean): void {
+  if (enabled) {
+    localStorage.setItem(STORAGE_KEYS.OFFLINE_MODE, '1');
+  } else {
+    localStorage.removeItem(STORAGE_KEYS.OFFLINE_MODE);
+  }
+}
+
+export function clearLocalNotesData(): void {
+  localStorage.removeItem(STORAGE_KEYS.TEMPLATE);
+  localStorage.removeItem(STORAGE_KEYS.TEMPLATE_UPDATED_AT);
+  localStorage.removeItem(STORAGE_KEYS.ENTRIES);
+  localStorage.removeItem(STORAGE_KEYS.ENTRIES_UPDATED_AT);
+  localStorage.removeItem(STORAGE_KEYS.PENDING_SYNC);
+}
+
+export function createFreshSampleState(): AppDataState {
+  const sampleTemplate = createSampleTemplate();
+  const initialUpdatedAt = 1;
+  saveTemplateToStorage(sampleTemplate, initialUpdatedAt);
+  saveEntriesToStorage({}, {});
+  savePendingSyncToStorage({ template: false, dates: [] });
+  return {
+    template: sampleTemplate,
+    templateUpdatedAt: initialUpdatedAt,
+    entries: {},
+    entriesUpdatedAt: {},
+    pendingSync: { template: false, dates: [] },
+  };
 }
 
 export const DEFAULT_GAS_URL =

@@ -10,6 +10,22 @@ import type {
 } from '../types';
 import { isValidTemplate } from './storage';
 
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function validateUsername(raw: string): string | null {
+  const cleaned = normalizeUsername(raw);
+  if (!cleaned) return 'Nama pengguna wajib diisi.';
+  if (cleaned.length < 3 || cleaned.length > 32) {
+    return 'Nama pengguna harus 3 sampai 32 karakter.';
+  }
+  if (!/^[a-z0-9._-]+$/.test(cleaned)) {
+    return 'Nama pengguna hanya boleh huruf, angka, titik (.), garis bawah (_), atau tanda hubung (-).';
+  }
+  return null;
+}
+
 export function validateGasUrl(url: string): string | null {
   const trimmed = url.trim();
   if (!trimmed) return 'URL Web App Google Apps Script wajib diisi.';
@@ -30,7 +46,8 @@ export function validateGasUrl(url: string): string | null {
 
 async function postGas<T extends { ok?: boolean; error?: string; message?: string }>(
   url: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  options?: { keepalive?: boolean }
 ): Promise<T> {
   let response: Response;
   try {
@@ -38,6 +55,7 @@ async function postGas<T extends { ok?: boolean; error?: string; message?: strin
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
+      keepalive: options?.keepalive,
     });
   } catch {
     throw new Error('Gagal terhubung ke Cloud. Periksa koneksi internet atau URL Web App.');
@@ -52,7 +70,9 @@ async function postGas<T extends { ok?: boolean; error?: string; message?: strin
     const text = await response.text();
     data = JSON.parse(text) as T;
   } catch {
-    throw new Error('Respons Cloud tidak valid. Pastikan Web App Google Apps Script sudah di-deploy untuk "Anyone".');
+    throw new Error(
+      'Respons Cloud tidak valid. Pastikan Web App Google Apps Script sudah di-deploy untuk "Anyone".'
+    );
   }
 
   if (!data || data.ok === false) {
@@ -66,8 +86,17 @@ async function postGas<T extends { ok?: boolean; error?: string; message?: strin
   return data;
 }
 
+export async function cloudRegister(config: CloudConfig): Promise<CloudLoadResponse> {
+  return postGas<CloudLoadResponse>(config.url, {
+    username: normalizeUsername(config.username),
+    pin: config.pin,
+    action: 'register',
+  });
+}
+
 export async function cloudLoad(config: CloudConfig): Promise<CloudLoadResponse> {
   return postGas<CloudLoadResponse>(config.url, {
+    username: normalizeUsername(config.username),
     pin: config.pin,
     action: 'load',
   });
@@ -76,29 +105,41 @@ export async function cloudLoad(config: CloudConfig): Promise<CloudLoadResponse>
 export async function cloudSaveTemplate(
   config: CloudConfig,
   template: TableTemplate,
-  updatedAt: number
+  updatedAt: number,
+  options?: { keepalive?: boolean }
 ): Promise<CloudSaveResponse> {
-  return postGas<CloudSaveResponse>(config.url, {
-    pin: config.pin,
-    action: 'save_template',
-    template,
-    updatedAt,
-  });
+  return postGas<CloudSaveResponse>(
+    config.url,
+    {
+      username: normalizeUsername(config.username),
+      pin: config.pin,
+      action: 'save_template',
+      template,
+      updatedAt,
+    },
+    options
+  );
 }
 
 export async function cloudSaveEntry(
   config: CloudConfig,
   date: string,
   entry: DailyEntryMap,
-  updatedAt: number
+  updatedAt: number,
+  options?: { keepalive?: boolean }
 ): Promise<CloudSaveResponse> {
-  return postGas<CloudSaveResponse>(config.url, {
-    pin: config.pin,
-    action: 'save_entry',
-    date,
-    entry,
-    updatedAt,
-  });
+  return postGas<CloudSaveResponse>(
+    config.url,
+    {
+      username: normalizeUsername(config.username),
+      pin: config.pin,
+      action: 'save_entry',
+      date,
+      entry,
+      updatedAt,
+    },
+    options
+  );
 }
 
 export async function cloudSaveAll(
@@ -108,6 +149,7 @@ export async function cloudSaveAll(
   updatedAt: number
 ): Promise<CloudSaveResponse> {
   return postGas<CloudSaveResponse>(config.url, {
+    username: normalizeUsername(config.username),
     pin: config.pin,
     action: 'save_all',
     template,
@@ -121,6 +163,7 @@ export async function cloudChangePin(
   newPin: string
 ): Promise<CloudSaveResponse> {
   return postGas<CloudSaveResponse>(config.url, {
+    username: normalizeUsername(config.username),
     pin: config.pin,
     newPin,
     action: 'change_pin',
@@ -162,7 +205,8 @@ export function mergeCloudAndLocal(local: AppDataState, cloud: CloudLoadResponse
     return {
       merged: {
         ...local,
-        templateUpdatedAt: local.templateUpdatedAt > 1 ? local.templateUpdatedAt : localHasData ? now : 0,
+        templateUpdatedAt:
+          local.templateUpdatedAt > 1 ? local.templateUpdatedAt : localHasData ? now : 0,
         pendingSync: { template: false, dates: [] },
       },
       cloudIsEmpty: true,
@@ -171,7 +215,6 @@ export function mergeCloudAndLocal(local: AppDataState, cloud: CloudLoadResponse
     };
   }
 
-  // Bandingkan template berdasarkan updatedAt paling baru
   let finalTemplate = local.template;
   let finalTemplateUpdatedAt = local.templateUpdatedAt;
   let pushTemplate = false;
@@ -189,7 +232,6 @@ export function mergeCloudAndLocal(local: AppDataState, cloud: CloudLoadResponse
     finalTemplateUpdatedAt = cloudTemplateUpdatedAt;
   }
 
-  // Bandingkan per tanggal (date) berdasarkan entriesUpdatedAt[date] paling baru
   const allDates = new Set<string>([
     ...Object.keys(local.entries),
     ...Object.keys(cloudEntries),
@@ -215,7 +257,6 @@ export function mergeCloudAndLocal(local: AppDataState, cloud: CloudLoadResponse
     }
   }
 
-  // Pastikan pending dates lokal yang tidak kalah baru ikut terdorong
   for (const pendingDate of local.pendingSync.dates) {
     const localTs = local.entriesUpdatedAt[pendingDate] || 0;
     const cloudTs = cloudEntriesUpdatedAt[pendingDate] || 0;

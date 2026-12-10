@@ -8,20 +8,25 @@ import type {
 import { formatDisplayDateShort, getTodayDateStr, shiftDateStr } from './utils/date';
 import {
   clearCloudConfig,
+  clearLocalNotesData,
+  createFreshSampleState,
   generateId,
   getFilledDates,
   hasEntryContent,
   loadCloudConfig,
   loadInitialAppData,
+  loadOfflineModeFlag,
   makeCellKey,
   saveCloudConfig,
   saveEntriesToStorage,
   savePendingSyncToStorage,
   saveTemplateToStorage,
+  setOfflineModeFlag,
 } from './utils/storage';
 import {
   cloudChangePin,
   cloudLoad,
+  cloudRegister,
   cloudSaveAll,
   cloudSaveEntry,
   cloudSaveTemplate,
@@ -33,6 +38,7 @@ import {
   makeCellColorKey,
 } from './utils/formula';
 import { parseBackupFile } from './utils/exportUtils';
+import { LoginScreen } from './components/LoginScreen';
 import { TopBar } from './components/TopBar';
 import { CellToolbar } from './components/CellToolbar';
 import { NoteTable, type ActiveCellCoord } from './components/NoteTable';
@@ -55,6 +61,8 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const SYNC_DEBOUNCE_MS = 1500;
+const AUTO_POLL_INTERVAL_MS = 30000;
+const FOCUS_SYNC_COOLDOWN_MS = 5000;
 
 function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
   if (
@@ -73,13 +81,14 @@ function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
 }
 
 export default function App() {
+  const [cloudConfig, setCloudConfig] = useState<CloudConfig | null>(() => loadCloudConfig());
+  const [offlineMode, setOfflineMode] = useState<boolean>(() => loadOfflineModeFlag());
   const [dataState, setDataState] = useState<AppDataState>(() => loadInitialAppData());
   const [activeDate, setActiveDate] = useState<string>(() => getTodayDateStr());
   const [isLocked, setIsLocked] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeCell, setActiveCell] = useState<ActiveCellCoord | null>(null);
 
-  const [cloudConfig, setCloudConfig] = useState<CloudConfig | null>(() => loadCloudConfig());
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     typeof navigator !== 'undefined' && navigator.onLine ? 'synced' : 'offline'
   );
@@ -103,6 +112,8 @@ export default function App() {
   const debounceTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const flushingRef = useRef<boolean>(false);
+  const syncingRef = useRef<boolean>(false);
+  const lastPullAtRef = useRef<number>(0);
 
   const showToast = useCallback((text: string, tone: 'info' | 'success' | 'error' = 'info') => {
     if (toastTimerRef.current !== null) {
@@ -147,7 +158,6 @@ export default function App() {
     }
   }, [installPrompt]);
 
-  // Reset sel aktif ketika tanggal berpindah
   const handleChangeActiveDate = useCallback((nextDate: string) => {
     setActiveDate(nextDate);
     setActiveCell(null);
@@ -155,7 +165,7 @@ export default function App() {
 
   // Kirim semua perubahan di antrean pendingSync ke Cloud
   const flushPendingSync = useCallback(
-    async (configOverride?: CloudConfig) => {
+    async (configOverride?: CloudConfig, options?: { keepalive?: boolean }) => {
       const cfg = configOverride ?? cloudConfigRef.current;
       if (!cfg) return;
 
@@ -178,7 +188,7 @@ export default function App() {
         if (dataRef.current.pendingSync.template) {
           const snapshotTemplate = dataRef.current.template;
           const snapshotTs = dataRef.current.templateUpdatedAt || Date.now();
-          await cloudSaveTemplate(cfg, snapshotTemplate, snapshotTs);
+          await cloudSaveTemplate(cfg, snapshotTemplate, snapshotTs, options);
 
           setDataState((prev) => {
             const stillSame = prev.templateUpdatedAt === snapshotTs;
@@ -195,7 +205,7 @@ export default function App() {
         for (const date of datesToPush) {
           const snapshotEntry = dataRef.current.entries[date] ?? {};
           const snapshotTs = dataRef.current.entriesUpdatedAt[date] || Date.now();
-          await cloudSaveEntry(cfg, date, snapshotEntry, snapshotTs);
+          await cloudSaveEntry(cfg, date, snapshotEntry, snapshotTs, options);
 
           setDataState((prev) => {
             const stillSame = (prev.entriesUpdatedAt[date] || 0) === snapshotTs;
@@ -223,7 +233,7 @@ export default function App() {
           err instanceof Error ? err.message : 'Gagal mengirim perubahan ke Cloud.';
         setLastCloudError(message);
         setSyncStatus('offline');
-        if (/pin|url|deploy|server cloud/i.test(message)) {
+        if (/pin|url|deploy|server cloud|akun/i.test(message)) {
           showToast(message, 'error');
         }
       } finally {
@@ -256,29 +266,51 @@ export default function App() {
   const syncFullWithCloud = useCallback(
     async (
       cfg: CloudConfig,
-      options?: { silent?: boolean }
-    ): Promise<{ ok: boolean; pinInitialized: boolean }> => {
+      options?: { silent?: boolean; replaceLocal?: boolean }
+    ): Promise<boolean> => {
       if (!navigator.onLine) {
         const msg = 'Perangkat sedang offline. Sambungkan internet untuk sinkronisasi Cloud.';
         setSyncStatus('offline');
         setLastCloudError(msg);
         if (!options?.silent) showToast(msg, 'error');
-        return { ok: false, pinInitialized: false };
+        return false;
       }
 
+      if (syncingRef.current) return false;
+      syncingRef.current = true;
       setIsSyncing(true);
-      setSyncStatus('saving');
+      if (!options?.silent) {
+        setSyncStatus('saving');
+      }
       setLastCloudError(null);
 
       try {
         const cloudResp = await cloudLoad(cfg);
-        const mergeResult = mergeCloudAndLocal(dataRef.current, cloudResp);
+        lastPullAtRef.current = Date.now();
+
+        const baseLocal: AppDataState = options?.replaceLocal
+          ? {
+              template: { columns: [], rows: [] },
+              templateUpdatedAt: 0,
+              entries: {},
+              entriesUpdatedAt: {},
+              pendingSync: { template: false, dates: [] },
+            }
+          : dataRef.current;
+
+        const mergeResult = mergeCloudAndLocal(baseLocal, cloudResp);
 
         if (mergeResult.cloudIsEmpty) {
           const now = Date.now();
+          const hasAnyLocal =
+            baseLocal.template.columns.length > 0 ||
+            baseLocal.template.rows.length > 0 ||
+            Object.keys(baseLocal.entries).length > 0;
+
+          const seedState = hasAnyLocal ? mergeResult.merged : createFreshSampleState();
           const finalState: AppDataState = {
-            ...mergeResult.merged,
-            templateUpdatedAt: mergeResult.merged.templateUpdatedAt || now,
+            ...seedState,
+            templateUpdatedAt: seedState.templateUpdatedAt > 1 ? seedState.templateUpdatedAt : now,
             pendingSync: { template: false, dates: [] },
           };
 
@@ -320,7 +352,7 @@ export default function App() {
 
         setSyncStatus('synced');
         setLastCloudError(null);
-        return { ok: true, pinInitialized: Boolean(cloudResp.pinInitialized) };
+        return true;
       } catch (err) {
         const message =
           err instanceof Error ? err.message : 'Sinkronisasi Cloud gagal.';
@@ -328,17 +360,19 @@ export default function App() {
         setSyncStatus('offline');
         if (!options?.silent) {
           showToast(message, 'error');
-        } else if (/pin|url|deploy|server cloud/i.test(message)) {
+        } else if (/pin|url|deploy|server cloud|akun/i.test(message)) {
           showToast(message, 'error');
         }
-        return { ok: false, pinInitialized: false };
+        return false;
       } finally {
+        syncingRef.current = false;
         setIsSyncing(false);
       }
     },
     [showToast]
   );
 
+  // Sinkron otomatis saat aplikasi dibuka jika sudah punya sesi Cloud & online
   useEffect(() => {
     const initialCfg = cloudConfigRef.current;
     if (!initialCfg) return;
@@ -350,7 +384,38 @@ export default function App() {
     }
   }, [syncFullWithCloud]);
 
+  // Sinkronisasi otomatis dua arah:
+  // 1. Saat kembali online
+  // 2. Saat kembali membuka aplikasi / fokus tab (pull otomatis)
+  // 3. Saat minimize/tutup aplikasi (flush segera dengan keepalive)
+  // 4. Polling berkala ringan tiap 30 detik saat layar aktif & online
   useEffect(() => {
+    const runBackgroundRefresh = () => {
+      const cfg = cloudConfigRef.current;
+      if (!cfg || !navigator.onLine) return;
+      const pending = dataRef.current.pendingSync;
+      if (pending.template || pending.dates.length > 0) {
+        void flushPendingSync(cfg);
+        return;
+      }
+      if (Date.now() - lastPullAtRef.current >= FOCUS_SYNC_COOLDOWN_MS) {
+        void syncFullWithCloud(cfg, { silent: true });
+      }
+    };
+
+    const flushOnHide = () => {
+      const cfg = cloudConfigRef.current;
+      if (!cfg || !navigator.onLine) return;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      const pending = dataRef.current.pendingSync;
+      if (pending.template || pending.dates.length > 0) {
+        void flushPendingSync(cfg, { keepalive: true });
+      }
+    };
+
     const handleOnline = () => {
       const cfg = cloudConfigRef.current;
       if (!cfg) return;
@@ -368,11 +433,42 @@ export default function App() {
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        runBackgroundRefresh();
+      } else {
+        flushOnHide();
+      }
+    };
+
+    const handleFocus = () => {
+      runBackgroundRefresh();
+    };
+
+    const pollTimer = window.setInterval(() => {
+      const cfg = cloudConfigRef.current;
+      if (!cfg || !navigator.onLine || document.visibilityState !== 'visible') return;
+      const pending = dataRef.current.pendingSync;
+      if (pending.template || pending.dates.length > 0) {
+        void flushPendingSync(cfg);
+      } else {
+        void syncFullWithCloud(cfg, { silent: true });
+      }
+    }, AUTO_POLL_INTERVAL_MS);
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('pagehide', flushOnHide);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
+      window.clearInterval(pollTimer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('pagehide', flushOnHide);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [flushPendingSync, syncFullWithCloud]);
 
@@ -382,6 +478,207 @@ export default function App() {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // --- Autentikasi Login / Daftar / Logout ---
+  const handleLoginFromScreen = useCallback(
+    async (newConfig: CloudConfig) => {
+      const ok = await syncFullWithCloud(newConfig, { replaceLocal: true });
+      if (ok) {
+        saveCloudConfig(newConfig);
+        setCloudConfig(newConfig);
+        cloudConfigRef.current = newConfig;
+        setOfflineMode(false);
+        setActiveCell(null);
+        showToast(`Selamat datang, @${newConfig.username}!`, 'success');
+      }
+    },
+    [showToast, syncFullWithCloud]
+  );
+
+  const handleRegisterFromScreen = useCallback(
+    async (newConfig: CloudConfig) => {
+      if (!navigator.onLine) {
+        const msg = 'Perangkat sedang offline. Sambungkan internet untuk mendaftar akun baru.';
+        setLastCloudError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+
+      setIsSyncing(true);
+      setLastCloudError(null);
+      try {
+        await cloudRegister(newConfig);
+        const freshState = createFreshSampleState();
+        const now = Date.now();
+        const seededState: AppDataState = {
+          ...freshState,
+          templateUpdatedAt: now,
+          pendingSync: { template: false, dates: [] },
+        };
+        await cloudSaveAll(newConfig, seededState.template, seededState.entries, now);
+
+        saveTemplateToStorage(seededState.template, seededState.templateUpdatedAt);
+        saveEntriesToStorage(seededState.entries, seededState.entriesUpdatedAt);
+        savePendingSyncToStorage(seededState.pendingSync);
+        setDataState(seededState);
+        dataRef.current = seededState;
+
+        saveCloudConfig(newConfig);
+        setCloudConfig(newConfig);
+        cloudConfigRef.current = newConfig;
+        setOfflineMode(false);
+        setSyncStatus('synced');
+        lastPullAtRef.current = Date.now();
+        showToast(`Akun @${newConfig.username} berhasil dibuat!`, 'success');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Pendaftaran akun gagal.';
+        setLastCloudError(msg);
+        showToast(msg, 'error');
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [showToast]
+  );
+
+  const handleLoginFromModal = useCallback(
+    async (newConfig: CloudConfig, mode: 'login' | 'register') => {
+      if (mode === 'register') {
+        if (!navigator.onLine) {
+          const msg = 'Perangkat sedang offline. Sambungkan internet untuk mendaftar akun.';
+          setLastCloudError(msg);
+          showToast(msg, 'error');
+          return;
+        }
+        setIsSyncing(true);
+        setLastCloudError(null);
+        try {
+          await cloudRegister(newConfig);
+          const now = Date.now();
+          const currentLocal = dataRef.current;
+          await cloudSaveAll(newConfig, currentLocal.template, currentLocal.entries, now);
+          const cleanPending = { template: false, dates: [] };
+          savePendingSyncToStorage(cleanPending);
+          setDataState((prev) => ({
+            ...prev,
+            templateUpdatedAt: now,
+            pendingSync: cleanPending,
+          }));
+          saveCloudConfig(newConfig);
+          setCloudConfig(newConfig);
+          cloudConfigRef.current = newConfig;
+          setOfflineMode(false);
+          setSyncStatus('synced');
+          lastPullAtRef.current = Date.now();
+          setCloudModalOpen(false);
+          showToast(`Akun @${newConfig.username} terdaftar & data tersinkron.`, 'success');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Pendaftaran akun gagal.';
+          setLastCloudError(msg);
+          showToast(msg, 'error');
+        } finally {
+          setIsSyncing(false);
+        }
+        return;
+      }
+
+      const ok = await syncFullWithCloud(newConfig, { replaceLocal: false });
+      if (ok) {
+        saveCloudConfig(newConfig);
+        setCloudConfig(newConfig);
+        cloudConfigRef.current = newConfig;
+        setOfflineMode(false);
+        setCloudModalOpen(false);
+        showToast(`Terhubung ke akun @${newConfig.username}.`, 'success');
+      }
+    },
+    [showToast, syncFullWithCloud]
+  );
+
+  const handleUseOfflineMode = useCallback(() => {
+    setOfflineModeFlag(true);
+    setOfflineMode(true);
+    setLastCloudError(null);
+    if (
+      dataRef.current.template.columns.length === 0 &&
+      dataRef.current.template.rows.length === 0
+    ) {
+      const fresh = createFreshSampleState();
+      setDataState(fresh);
+      dataRef.current = fresh;
+    }
+    showToast('Masuk dalam Mode Offline Lokal.', 'info');
+  }, [showToast]);
+
+  const handleLogout = useCallback(async () => {
+    const cfg = cloudConfigRef.current;
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    // Pastikan perubahan terakhir terkirim sebelum logout jika sedang online
+    if (cfg && navigator.onLine) {
+      const pending = dataRef.current.pendingSync;
+      if (pending.template || pending.dates.length > 0) {
+        await flushPendingSync(cfg);
+      }
+    }
+
+    clearCloudConfig();
+    clearLocalNotesData();
+    setOfflineModeFlag(false);
+
+    setCloudConfig(null);
+    cloudConfigRef.current = null;
+    setOfflineMode(false);
+    setLastCloudError(null);
+    setActiveCell(null);
+    setSearchQuery('');
+    setCloudModalOpen(false);
+
+    const emptyState: AppDataState = {
+      template: { columns: [], rows: [] },
+      templateUpdatedAt: 0,
+      entries: {},
+      entriesUpdatedAt: {},
+      pendingSync: { template: false, dates: [] },
+    };
+    setDataState(emptyState);
+    dataRef.current = emptyState;
+    showToast('Anda telah keluar dari akun.', 'info');
+  }, [flushPendingSync, showToast]);
+
+  const handleChangeCloudPin = useCallback(
+    async (oldPin: string, newPin: string): Promise<boolean> => {
+      const cfg = cloudConfigRef.current;
+      if (!cfg) return false;
+
+      if (!navigator.onLine) {
+        const msg = 'Perangkat sedang offline. Sambungkan internet untuk mengubah PIN Cloud.';
+        setLastCloudError(msg);
+        showToast(msg, 'error');
+        return false;
+      }
+
+      setLastCloudError(null);
+      try {
+        await cloudChangePin({ url: cfg.url, username: cfg.username, pin: oldPin }, newPin);
+        const updatedConfig: CloudConfig = { ...cfg, pin: newPin };
+        saveCloudConfig(updatedConfig);
+        setCloudConfig(updatedConfig);
+        cloudConfigRef.current = updatedConfig;
+        showToast('PIN akun berhasil diubah.', 'success');
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Gagal mengubah PIN.';
+        setLastCloudError(message);
+        showToast(message, 'error');
+        return false;
+      }
+    },
+    [showToast]
+  );
 
   // --- Handler Perubahan Data Laci 1 (Template) ---
   const updateTemplate = useCallback(
@@ -598,75 +895,6 @@ export default function App() {
     }
   }, [activeDate, executeCopyFromDate, showToast]);
 
-  // --- Pengaturan Cloud ---
-  const handleSaveAndSyncCloud = useCallback(
-    async (newConfig: CloudConfig) => {
-      const result = await syncFullWithCloud(newConfig);
-      if (result.ok) {
-        saveCloudConfig(newConfig);
-        setCloudConfig(newConfig);
-        cloudConfigRef.current = newConfig;
-        setCloudModalOpen(false);
-        showToast(
-          result.pinInitialized
-            ? 'PIN baru berhasil diatur di Cloud & data tersinkron.'
-            : 'Cloud berhasil terhubung & tersinkron.',
-          'success'
-        );
-      }
-    },
-    [showToast, syncFullWithCloud]
-  );
-
-  const handleChangeCloudPin = useCallback(
-    async (oldPin: string, newPin: string): Promise<boolean> => {
-      const cfg = cloudConfigRef.current;
-      if (!cfg) return false;
-
-      if (!navigator.onLine) {
-        const msg = 'Perangkat sedang offline. Sambungkan internet untuk mengubah PIN Cloud.';
-        setLastCloudError(msg);
-        showToast(msg, 'error');
-        return false;
-      }
-
-      setLastCloudError(null);
-      try {
-        await cloudChangePin({ url: cfg.url, pin: oldPin }, newPin);
-        const updatedConfig: CloudConfig = { url: cfg.url, pin: newPin };
-        saveCloudConfig(updatedConfig);
-        setCloudConfig(updatedConfig);
-        cloudConfigRef.current = updatedConfig;
-        showToast('PIN Cloud berhasil diubah.', 'success');
-        return true;
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Gagal mengubah PIN Cloud.';
-        setLastCloudError(message);
-        showToast(message, 'error');
-        return false;
-      }
-    },
-    [showToast]
-  );
-
-  const handleDisconnectCloud = useCallback(() => {
-    if (debounceTimerRef.current !== null) {
-      window.clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-    clearCloudConfig();
-    setCloudConfig(null);
-    cloudConfigRef.current = null;
-    setLastCloudError(null);
-
-    const emptyPending = { template: false, dates: [] };
-    savePendingSyncToStorage(emptyPending);
-    setDataState((prev) => ({ ...prev, pendingSync: emptyPending }));
-
-    setCloudModalOpen(false);
-    showToast('Cloud diputus. Aplikasi berjalan dalam mode offline.', 'info');
-  }, [showToast]);
-
   // --- Restore JSON ---
   const handleSelectRestoreFile = useCallback(
     async (file: File) => {
@@ -812,7 +1040,6 @@ export default function App() {
 
   const activeEntry = dataState.entries[activeDate] ?? {};
 
-  // Data untuk CellToolbar saat ada sel yang aktif
   const activeCellInfo = useMemo(() => {
     if (!activeCell) return null;
     const rowIndex = dataState.template.rows.findIndex((r) => r.id === activeCell.rowId);
@@ -838,12 +1065,29 @@ export default function App() {
     };
   }, [activeCell, activeEntry, dataState.template]);
 
+  // Wajib login pertama kali bila belum masuk akun Cloud & belum memilih mode offline
+  if (!cloudConfig && !offlineMode) {
+    return (
+      <>
+        <LoginScreen
+          isBusy={isSyncing}
+          errorMessage={lastCloudError}
+          onLogin={handleLoginFromScreen}
+          onRegister={handleRegisterFromScreen}
+          onUseOfflineMode={handleUseOfflineMode}
+        />
+        <Toast toast={toast} />
+      </>
+    );
+  }
+
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50">
       <TopBar
         activeDate={activeDate}
         isLocked={isLocked}
         cloudConnected={Boolean(cloudConfig)}
+        username={cloudConfig?.username}
         syncStatus={syncStatus}
         searchQuery={searchQuery}
         canInstallPwa={Boolean(installPrompt)}
@@ -874,7 +1118,8 @@ export default function App() {
           }
           onInsertSnippet={(snippet) => {
             const current = activeCellInfo.rawValue;
-            const nextVal = current.trim() === '' ? snippet : `${current}${snippet.replace(/^=/, '')}`;
+            const nextVal =
+              current.trim() === '' ? snippet : `${current}${snippet.replace(/^=/, '')}`;
             handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, nextVal);
           }}
           onSelectColor={(colorId) =>
@@ -922,9 +1167,14 @@ export default function App() {
         syncStatus={syncStatus}
         lastError={lastCloudError}
         isSyncing={isSyncing}
-        onSaveAndSync={handleSaveAndSyncCloud}
+        onSyncNow={async () => {
+          if (!cloudConfigRef.current) return;
+          const ok = await syncFullWithCloud(cloudConfigRef.current);
+          if (ok) showToast('Data berhasil disinkronkan.', 'success');
+        }}
+        onLoginFromModal={handleLoginFromModal}
         onChangePin={handleChangeCloudPin}
-        onDisconnect={handleDisconnectCloud}
+        onLogout={handleLogout}
         onClose={() => setCloudModalOpen(false)}
       />
 

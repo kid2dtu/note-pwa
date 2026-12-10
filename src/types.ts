@@ -21,6 +21,7 @@ export interface PendingSync {
 
 export interface CloudConfig {
   url: string;
+  username: string;
   pin: string;
 }
 
@@ -49,7 +50,8 @@ export interface CloudLoadResponse {
   ok: boolean;
   error?: string;
   message?: string;
-  pinInitialized?: boolean;
+  username?: string;
+  registered?: boolean;
   template?: TableTemplate | null;
   templateUpdatedAt?: number;
   entries?: EntriesByDate | null;
