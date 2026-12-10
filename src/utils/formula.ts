@@ -419,7 +419,20 @@ export function evaluateTableFormulas(
 
     visiting.add(cellKey);
     try {
-      const expr = raw.trimStart().slice(1).trim();
+      let expr = raw.trimStart().slice(1).trim();
+      // Otomatis lengkapi tanda kurung tutup yang tertinggal saat mengetik cepat di HP
+      if (expr) {
+        let openCount = 0;
+        let inQuotes = false;
+        for (let i = 0; i < expr.length; i++) {
+          if (expr[i] === '"') inQuotes = !inQuotes;
+          else if (!inQuotes && expr[i] === '(') openCount++;
+          else if (!inQuotes && expr[i] === ')') openCount--;
+        }
+        if (openCount > 0) {
+          expr = expr + ')'.repeat(openCount);
+        }
+      }
       const val = expr ? evalExpression(expr, resolveCellValue) : '';
       rawValueCache.set(cellKey, val);
       return val;

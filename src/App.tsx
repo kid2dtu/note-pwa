@@ -1791,12 +1791,25 @@ function MainApp() {
             onChangeValue={(val) =>
               handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, val)
             }
+            onInsertOperator={(op) => {
+              const current = activeCellInfo.rawValue;
+              // Jika user mengetuk + - * / pada angka biasa tanpa =, otomatis awali dengan = agar langsung dihitung!
+              if (
+                current.trim() !== '' &&
+                !current.trimStart().startsWith('=') &&
+                ['+', '-', '*', '/'].includes(op) &&
+                /^-?[\d.,\s]+$/.test(current.trim())
+              ) {
+                handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, `=${current.trim()}${op}`);
+                return;
+              }
+              handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, `${current}${op}`);
+            }}
             onInsertSnippet={(snippet) => {
               const current = activeCellInfo.rawValue;
               const nextVal =
                 current.trim() === '' ? snippet : `${current}${snippet.replace(/^=/, '')}`;
               handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, nextVal);
-              setEditorFocusSeq((s) => s + 1);
             }}
             onSelectColor={(colorId) =>
               handleCellColorChange(activeCellInfo.rowId, activeCellInfo.colId, colorId)

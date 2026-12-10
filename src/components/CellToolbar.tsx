@@ -26,6 +26,7 @@ interface CellToolbarProps {
   cellInputMode: 'decimal' | 'text';
   onToggleInputMode: () => void;
   onChangeValue: (val: string) => void;
+  onInsertOperator: (op: string) => void;
   onInsertSnippet: (snippet: string) => void;
   onSelectColor: (colorId: string) => void;
   onStepCell: (dRow: number, dCol: number) => void;
@@ -33,6 +34,8 @@ interface CellToolbarProps {
   onPasteHere: () => void;
   onClose: () => void;
 }
+
+const OPERATOR_KEYS = ['=', '+', '-', '*', '/', ':', '(', ')', '%'];
 
 const FORMULA_CHIPS = [
   { label: 'SUM', snippet: '=SUM(' },
@@ -56,6 +59,7 @@ export function CellToolbar({
   cellInputMode,
   onToggleInputMode,
   onChangeValue,
+  onInsertOperator,
   onInsertSnippet,
   onSelectColor,
   onStepCell,
@@ -83,7 +87,7 @@ export function CellToolbar({
             </span>
             <input
               type="text"
-              inputMode={isFormula ? 'text' : cellInputMode}
+              inputMode={cellInputMode}
               value={rawValue}
               onChange={(e) => onChangeValue(e.target.value)}
               onKeyDown={(e) => {
@@ -213,31 +217,24 @@ export function CellToolbar({
           </div>
         )}
 
-        {/* Baris 2: Palet Warna Sel & Chip Rumus Cepat */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
-          <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Warna sel">
-            <Palette className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
-            {CELL_COLORS.map((preset) => {
-              const selected = colorId === preset.id;
-              return (
-                <button
-                  key={preset.id || 'none'}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onSelectColor(preset.id)}
-                  title={`Warna ${preset.label}`}
-                  aria-label={`Warna ${preset.label}`}
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-manipulation ${
-                    preset.swatchClass
-                  } ${selected ? 'ring-2 ring-teal-700 ring-offset-1 dark:ring-teal-400 dark:ring-offset-slate-900' : ''}`}
-                >
-                  {selected && <Check className="h-3.5 w-3.5 text-slate-800 dark:text-white" />}
-                </button>
-              );
-            })}
+        {/* Baris 2: Tombol Operator Kalkulator (= + - * / : ( ) %) + Chip Rumus Cepat */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
+          <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Operator hitung">
+            {OPERATOR_KEYS.map((op) => (
+              <button
+                key={op}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onInsertOperator(op)}
+                className="flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border border-teal-300 bg-white px-2 text-sm font-bold text-teal-800 shadow-2xs active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 dark:active:bg-slate-700 touch-manipulation"
+                aria-label={`Sisipkan simbol ${op}`}
+              >
+                {op}
+              </button>
+            ))}
           </div>
 
-          <div className="h-5 w-px shrink-0 bg-teal-200 dark:bg-slate-700" />
+          <div className="mx-1 h-5 w-px shrink-0 bg-teal-200 dark:bg-slate-700" />
 
           <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Rumus cepat">
             {FORMULA_CHIPS.map((chip) => (
@@ -246,7 +243,7 @@ export function CellToolbar({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onInsertSnippet(chip.snippet)}
-                className="h-7 shrink-0 rounded-lg border border-teal-200 bg-white px-2 text-[11px] font-bold text-teal-800 active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 touch-manipulation"
+                className="h-8 shrink-0 rounded-lg border border-teal-200 bg-white px-2 text-[11px] font-bold text-teal-800 active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 touch-manipulation"
               >
                 ={chip.label}
               </button>
@@ -254,12 +251,38 @@ export function CellToolbar({
             <button
               type="button"
               onClick={() => setShowHelp((v) => !v)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-teal-200 bg-white text-teal-700 sm:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-teal-400"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-teal-200 bg-white text-teal-700 sm:hidden dark:border-slate-700 dark:bg-slate-800 dark:text-teal-400"
               aria-label="Contoh rumus"
             >
               <HelpCircle className="h-3.5 w-3.5" />
             </button>
           </div>
+        </div>
+
+        {/* Baris 3: Palet Warna Sel */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          <Palette className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
+          <span className="shrink-0 text-[11px] font-medium text-teal-900/80 dark:text-slate-400">
+            Warna:
+          </span>
+          {CELL_COLORS.map((preset) => {
+            const selected = colorId === preset.id;
+            return (
+              <button
+                key={preset.id || 'none'}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onSelectColor(preset.id)}
+                title={`Warna ${preset.label}`}
+                aria-label={`Warna ${preset.label}`}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition-transform active:scale-95 touch-manipulation ${
+                  preset.swatchClass
+                } ${selected ? 'ring-2 ring-teal-700 ring-offset-1 dark:ring-teal-400 dark:ring-offset-slate-900' : ''}`}
+              >
+                {selected && <Check className="h-3.5 w-3.5 text-slate-800 dark:text-white" />}
+              </button>
+            );
+          })}
         </div>
 
         {/* Panduan singkat rumus */}

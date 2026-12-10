@@ -72,7 +72,7 @@ function ActiveCellEditor({
   ariaLabel,
 }: ActiveCellEditorProps) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
-  const effectiveInputMode = isFormulaText(value) ? 'text' : inputMode;
+  const effectiveInputMode = inputMode;
 
   useEffect(() => {
     const el = ref.current;
