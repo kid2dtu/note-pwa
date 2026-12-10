@@ -100,6 +100,17 @@ const SYNC_DEBOUNCE_MS = 1500;
 const AUTO_POLL_INTERVAL_MS = 30000;
 const FOCUS_SYNC_COOLDOWN_MS = 5000;
 const MAX_UNDO_STEPS = 15;
+const KEYBOARD_MODE_STORAGE_KEY = 'cth_keyboard_mode';
+
+function loadKeyboardMode(): 'decimal' | 'text' {
+  try {
+    const saved = localStorage.getItem(KEYBOARD_MODE_STORAGE_KEY);
+    if (saved === 'text' || saved === 'decimal') return saved;
+  } catch {
+    // ignore
+  }
+  return 'decimal';
+}
 
 function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
   if (
@@ -149,6 +160,8 @@ function MainApp() {
   const [selectionAnchor, setSelectionAnchor] = useState<ActiveCellCoord | null>(null);
   const [copiedCells, setCopiedCells] = useState<CopiedCellBlock | null>(null);
   const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [cellInputMode, setCellInputMode] = useState<'decimal' | 'text'>(() => loadKeyboardMode());
+  const [editorFocusSeq, setEditorFocusSeq] = useState<number>(0);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     typeof navigator !== 'undefined' && navigator.onLine ? 'synced' : 'offline'
@@ -238,6 +251,23 @@ function MainApp() {
   const handleCycleTheme = useCallback(() => {
     handleSelectTheme(getNextThemeMode(themeMode));
   }, [handleSelectTheme, themeMode]);
+
+  const handleToggleInputMode = useCallback(() => {
+    setCellInputMode((prev) => {
+      const next = prev === 'decimal' ? 'text' : 'decimal';
+      try {
+        localStorage.setItem(KEYBOARD_MODE_STORAGE_KEY, next);
+      } catch {
+        // ignore
+      }
+      showToast(
+        next === 'decimal' ? 'Keyboard default: Angka (123)' : 'Keyboard default: Huruf (ABC)',
+        'info'
+      );
+      return next;
+    });
+    setEditorFocusSeq((s) => s + 1);
+  }, [showToast]);
 
   // Tangkap event instal PWA (Chrome Android / Desktop)
   useEffect(() => {
@@ -1756,6 +1786,8 @@ function MainApp() {
             isError={activeCellInfo.isError}
             colorId={activeCellInfo.colorId}
             hasClipboard={Boolean(copiedCells && copiedCells.items.length > 0)}
+            cellInputMode={cellInputMode}
+            onToggleInputMode={handleToggleInputMode}
             onChangeValue={(val) =>
               handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, val)
             }
@@ -1764,6 +1796,7 @@ function MainApp() {
               const nextVal =
                 current.trim() === '' ? snippet : `${current}${snippet.replace(/^=/, '')}`;
               handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, nextVal);
+              setEditorFocusSeq((s) => s + 1);
             }}
             onSelectColor={(colorId) =>
               handleCellColorChange(activeCellInfo.rowId, activeCellInfo.colId, colorId)
@@ -1795,6 +1828,8 @@ function MainApp() {
           activeCell={activeCell}
           multiSelectMode={multiSelectMode}
           selectedCellKeys={selectedCellKeys}
+          cellInputMode={cellInputMode}
+          editorFocusSeq={editorFocusSeq}
           onSelectCell={setActiveCell}
           onStartMultiSelect={handleStartMultiSelect}
           onToggleSelectCell={handleToggleSelectCell}

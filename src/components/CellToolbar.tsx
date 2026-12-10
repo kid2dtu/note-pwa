@@ -23,6 +23,8 @@ interface CellToolbarProps {
   isError: boolean;
   colorId: string;
   hasClipboard: boolean;
+  cellInputMode: 'decimal' | 'text';
+  onToggleInputMode: () => void;
   onChangeValue: (val: string) => void;
   onInsertSnippet: (snippet: string) => void;
   onSelectColor: (colorId: string) => void;
@@ -51,6 +53,8 @@ export function CellToolbar({
   isError,
   colorId,
   hasClipboard,
+  cellInputMode,
+  onToggleInputMode,
   onChangeValue,
   onInsertSnippet,
   onSelectColor,
@@ -79,6 +83,7 @@ export function CellToolbar({
             </span>
             <input
               type="text"
+              inputMode={isFormula ? 'text' : cellInputMode}
               value={rawValue}
               onChange={(e) => onChangeValue(e.target.value)}
               onKeyDown={(e) => {
@@ -95,6 +100,30 @@ export function CellToolbar({
               className="h-10 w-full min-w-0 rounded-xl border border-teal-300 bg-white pl-7 pr-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-teal-500"
             />
           </div>
+
+          {/* Switch Keyboard Mobile: 123 (Angka) <-> ABC (Huruf) */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onToggleInputMode}
+            className={`flex h-10 shrink-0 items-center justify-center rounded-xl border px-2 text-[11px] font-bold touch-manipulation ${
+              cellInputMode === 'decimal'
+                ? 'border-teal-600 bg-teal-700 text-white dark:border-teal-500 dark:bg-teal-600'
+                : 'border-teal-200 bg-white text-teal-800 active:bg-teal-100 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300'
+            }`}
+            aria-label={
+              cellInputMode === 'decimal'
+                ? 'Keyboard angka aktif, ketuk untuk beralih ke huruf'
+                : 'Keyboard huruf aktif, ketuk untuk beralih ke angka'
+            }
+            title={
+              cellInputMode === 'decimal'
+                ? 'Keyboard Angka (123) — ketuk untuk ganti ke Huruf (ABC)'
+                : 'Keyboard Huruf (ABC) — ketuk untuk ganti ke Angka (123)'
+            }
+          >
+            {cellInputMode === 'decimal' ? '123' : 'ABC'}
+          </button>
 
           {/* Pindah cepat ke sel bawah / kanan tanpa menurunkan keyboard HP */}
           <button

@@ -34,6 +34,8 @@ interface NoteTableProps {
   activeCell: ActiveCellCoord | null;
   multiSelectMode: boolean;
   selectedCellKeys: Set<string>;
+  cellInputMode: 'decimal' | 'text';
+  editorFocusSeq: number;
   onSelectCell: (coord: ActiveCellCoord | null) => void;
   onStartMultiSelect: (coord: ActiveCellCoord) => void;
   onToggleSelectCell: (coord: ActiveCellCoord) => void;
@@ -52,6 +54,8 @@ interface NoteTableProps {
 
 interface ActiveCellEditorProps {
   value: string;
+  inputMode: 'decimal' | 'text';
+  focusSeq: number;
   onChange: (value: string) => void;
   onStepCell: (dRow: number, dCol: number) => void;
   onClose: () => void;
@@ -60,12 +64,15 @@ interface ActiveCellEditorProps {
 
 function ActiveCellEditor({
   value,
+  inputMode,
+  focusSeq,
   onChange,
   onStepCell,
   onClose,
   ariaLabel,
 }: ActiveCellEditorProps) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const effectiveInputMode = isFormulaText(value) ? 'text' : inputMode;
 
   useEffect(() => {
     const el = ref.current;
@@ -83,10 +90,25 @@ function ActiveCellEditor({
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, []);
 
+  // Re-focus singkat agar Gboard/keyboard mobile langsung berganti layout saat 123 <-> ABC diketuk
+  useEffect(() => {
+    if (focusSeq === 0) return;
+    const el = ref.current;
+    if (!el) return;
+    el.blur();
+    const timer = window.setTimeout(() => {
+      el.focus({ preventScroll: true });
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    }, 20);
+    return () => window.clearTimeout(timer);
+  }, [focusSeq]);
+
   return (
     <textarea
       ref={ref}
       rows={1}
+      inputMode={effectiveInputMode}
       enterKeyHint="next"
       value={value}
       onChange={(e) => onChange(e.target.value)}
@@ -139,6 +161,8 @@ export function NoteTable({
   activeCell,
   multiSelectMode,
   selectedCellKeys,
+  cellInputMode,
+  editorFocusSeq,
   onSelectCell,
   onStartMultiSelect,
   onToggleSelectCell,
@@ -742,6 +766,8 @@ export function NoteTable({
                             {isSelected ? (
                               <ActiveCellEditor
                                 value={rawVal}
+                                inputMode={cellInputMode}
+                                focusSeq={editorFocusSeq}
                                 onChange={(val) => onCellChange(row.id, col.id, val)}
                                 onStepCell={onStepCell}
                                 onClose={() => onSelectCell(null)}
