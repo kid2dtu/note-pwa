@@ -81,7 +81,7 @@ function ActiveCellEditor({ value, onChange, ariaLabel }: ActiveCellEditorProps)
       onChange={(e) => onChange(e.target.value)}
       placeholder="Tulis atau =SUM(...)"
       aria-label={ariaLabel}
-      className="block min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none"
+      className="block min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[15px] leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100 dark:placeholder:text-slate-500"
     />
   );
 }
@@ -325,10 +325,10 @@ export function NoteTable({
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Banner indikator saat Gembok Terbuka */}
       {!isLocked && (
-        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-2">
+        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900/70 dark:bg-amber-950/50">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-amber-900">
-              <LockOpen className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+            <div className="flex items-center gap-1.5 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <LockOpen className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
               <span>Edit kerangka: ketuk panah/seret ⠿ untuk geser baris & kolom.</span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -343,7 +343,7 @@ export function NoteTable({
               <button
                 type="button"
                 onClick={onAddColumn}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-400 bg-white px-2.5 text-xs font-semibold text-amber-900 active:bg-amber-100 touch-manipulation"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-400 bg-white px-2.5 text-xs font-semibold text-amber-900 active:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200 touch-manipulation"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Kolom</span>
@@ -354,20 +354,20 @@ export function NoteTable({
       )}
 
       {/* Kontainer Tabel Scroll 2 Arah (Dual-Sticky) */}
-      <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-slate-50 [-webkit-overflow-scrolling:touch]">
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-slate-50 dark:bg-slate-950 [-webkit-overflow-scrolling:touch]">
         {template.columns.length === 0 && template.rows.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
-            <p className="text-sm font-medium text-slate-600">
+            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
               Kerangka tabel masih kosong.
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {isLocked
                 ? 'Ketuk tombol Gembok di atas untuk menambahkan baris dan kolom.'
                 : 'Gunakan tombol + Baris dan + Kolom untuk mulai menyusun tabel.'}
             </p>
           </div>
         ) : (
-          <table className="w-max min-w-full border-separate border-spacing-0 bg-white">
+          <table className="w-max min-w-full border-separate border-spacing-0 bg-white dark:bg-slate-900">
             <colgroup>
               <col style={{ width: `${firstColWidth}px`, minWidth: `${firstColWidth}px` }} />
               {template.columns.map((col, idx) => (
@@ -387,7 +387,7 @@ export function NoteTable({
                 <th
                   scope="col"
                   style={{ width: `${firstColWidth}px`, minWidth: `${firstColWidth}px`, maxWidth: `${firstColWidth}px` }}
-                  className="sticky left-0 top-0 z-30 border-b-2 border-r-2 border-slate-300 bg-teal-800 px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wide text-white shadow-[2px_2px_6px_-2px_rgba(15,23,42,0.18)]"
+                  className="sticky left-0 top-0 z-30 border-b-2 border-r-2 border-slate-300 bg-teal-800 px-3 py-2.5 text-left text-xs font-bold uppercase tracking-wide text-white shadow-[2px_2px_6px_-2px_rgba(15,23,42,0.18)] dark:border-slate-700 dark:bg-teal-950"
                 >
                   Item / Baris
                 </th>
@@ -409,12 +409,12 @@ export function NoteTable({
                       scope="col"
                       data-col-idx={colIdx}
                       style={{ width: `${colW}px`, minWidth: `${colW}px`, maxWidth: '340px' }}
-                      className={`sticky top-0 z-20 border-b-2 border-r border-slate-300 p-0 text-left align-middle text-xs font-bold text-white shadow-[0_2px_4px_-2px_rgba(15,23,42,0.15)] transition-colors ${
+                      className={`sticky top-0 z-20 border-b-2 border-r border-slate-300 p-0 text-left align-middle text-xs font-bold text-white shadow-[0_2px_4px_-2px_rgba(15,23,42,0.15)] transition-colors dark:border-slate-700 ${
                         isDropTarget
                           ? 'bg-amber-600'
                           : isDraggingThis
                             ? 'bg-teal-900 opacity-85'
-                            : 'bg-teal-700'
+                            : 'bg-teal-700 dark:bg-teal-900'
                       }`}
                     >
                       {isLocked ? (
@@ -534,8 +534,14 @@ export function NoteTable({
                 </tr>
               ) : (
                 visibleRows.map(({ row, index: rowIdx }, renderPos) => {
-                  const rowStripe = renderPos % 2 === 0 ? 'bg-white' : 'bg-slate-50/50';
-                  const stickyStripe = renderPos % 2 === 0 ? 'bg-teal-50/80' : 'bg-teal-50';
+                  const rowStripe =
+                    renderPos % 2 === 0
+                      ? 'bg-white dark:bg-slate-900'
+                      : 'bg-slate-50/50 dark:bg-slate-900/60';
+                  const stickyStripe =
+                    renderPos % 2 === 0
+                      ? 'bg-teal-50/80 dark:bg-slate-800'
+                      : 'bg-teal-50 dark:bg-slate-800/80';
 
                   const isDraggingRow =
                     dragState?.axis === 'row' && dragState.fromIndex === rowIdx;
@@ -558,18 +564,18 @@ export function NoteTable({
                           minWidth: `${firstColWidth}px`,
                           maxWidth: `${firstColWidth}px`,
                         }}
-                        className={`sticky left-0 z-10 border-b border-r-2 border-slate-300 p-0 text-left align-top shadow-[2px_0_5px_-2px_rgba(15,23,42,0.1)] transition-colors ${
-                          isDropRow ? 'bg-amber-200' : stickyStripe
+                        className={`sticky left-0 z-10 border-b border-r-2 border-slate-300 p-0 text-left align-top shadow-[2px_0_5px_-2px_rgba(15,23,42,0.1)] transition-colors dark:border-slate-700 ${
+                          isDropRow ? 'bg-amber-200 dark:bg-amber-800/70' : stickyStripe
                         }`}
                       >
                         {isLocked ? (
                           <div className="flex items-start gap-1.5 px-2.5 py-3">
-                            <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded bg-teal-200/70 px-1 text-[10px] font-bold text-teal-900">
+                            <span className="mt-0.5 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded bg-teal-200/70 px-1 text-[10px] font-bold text-teal-900 dark:bg-teal-900/70 dark:text-teal-300">
                               {rowIdx + 1}
                             </span>
-                            <span className="break-words text-sm font-semibold leading-snug text-slate-800">
+                            <span className="break-words text-sm font-semibold leading-snug text-slate-800 dark:text-slate-100">
                               {row.label || (
-                                <span className="italic text-slate-400">Tanpa Nama</span>
+                                <span className="italic text-slate-400 dark:text-slate-500">Tanpa Nama</span>
                               )}
                             </span>
                           </div>
@@ -588,14 +594,14 @@ export function NoteTable({
                                         overIndex: rowIdx,
                                       });
                                     }}
-                                    className="flex h-7 w-6 cursor-grab touch-none items-center justify-center rounded-md bg-teal-200/80 text-teal-900 active:cursor-grabbing active:bg-amber-400"
+                                    className="flex h-7 w-6 cursor-grab touch-none items-center justify-center rounded-md bg-teal-200/80 text-teal-900 active:cursor-grabbing active:bg-amber-400 dark:bg-slate-700 dark:text-teal-300"
                                     aria-label={`Seret baris ${row.label}`}
                                     title="Tahan & geser untuk pindah posisi baris"
                                   >
                                     <GripVertical className="h-3.5 w-3.5" />
                                   </button>
                                 )}
-                                <span className="rounded bg-teal-200/70 px-1.5 py-0.5 text-[10px] font-bold text-teal-900">
+                                <span className="rounded bg-teal-200/70 px-1.5 py-0.5 text-[10px] font-bold text-teal-900 dark:bg-teal-900/70 dark:text-teal-300">
                                   {rowIdx + 1}
                                 </span>
                               </div>
@@ -607,7 +613,7 @@ export function NoteTable({
                                       type="button"
                                       disabled={rowIdx === 0}
                                       onClick={() => onMoveRow(rowIdx, rowIdx - 1)}
-                                      className="flex h-7 w-7 items-center justify-center rounded-md bg-white/90 text-slate-700 hover:bg-teal-100 disabled:opacity-30 touch-manipulation"
+                                      className="flex h-7 w-7 items-center justify-center rounded-md bg-white/90 text-slate-700 hover:bg-teal-100 disabled:opacity-30 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 touch-manipulation"
                                       aria-label={`Geser baris ${row.label} ke atas`}
                                       title="Geser atas"
                                     >
@@ -617,7 +623,7 @@ export function NoteTable({
                                       type="button"
                                       disabled={rowIdx === template.rows.length - 1}
                                       onClick={() => onMoveRow(rowIdx, rowIdx + 1)}
-                                      className="flex h-7 w-7 items-center justify-center rounded-md bg-white/90 text-slate-700 hover:bg-teal-100 disabled:opacity-30 touch-manipulation"
+                                      className="flex h-7 w-7 items-center justify-center rounded-md bg-white/90 text-slate-700 hover:bg-teal-100 disabled:opacity-30 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600 touch-manipulation"
                                       aria-label={`Geser baris ${row.label} ke bawah`}
                                       title="Geser bawah"
                                     >
@@ -630,7 +636,7 @@ export function NoteTable({
                                   onClick={() =>
                                     onRequestDeleteRow(row.id, row.label || 'Baris ini')
                                   }
-                                  className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-red-100 hover:text-red-600 active:bg-red-200 touch-manipulation"
+                                  className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-red-100 hover:text-red-600 active:bg-red-200 dark:text-slate-400 dark:hover:bg-red-950 dark:hover:text-red-400 touch-manipulation"
                                   aria-label={`Hapus baris ${row.label}`}
                                   title="Hapus baris"
                                 >
@@ -645,7 +651,7 @@ export function NoteTable({
                               onChange={(e) => onRowLabelChange(row.id, e.target.value)}
                               placeholder="Nama baris..."
                               aria-label={`Edit nama baris ${row.label}`}
-                              className="h-8 w-full min-w-0 rounded-lg border border-teal-300 bg-white px-2 text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                              className="h-8 w-full min-w-0 rounded-lg border border-teal-300 bg-white px-2 text-sm font-semibold text-slate-800 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
                             />
                           </div>
                         )}
@@ -679,19 +685,19 @@ export function NoteTable({
                             onPointerUp={cancelLongPress}
                             onPointerCancel={cancelLongPress}
                             onClick={(e) => handleCellTap(e, row.id, col.id, rowIdx, colIdx)}
-                            className={`relative border-b border-r border-slate-200 p-0 align-top transition-colors ${
+                            className={`relative border-b border-r border-slate-200 p-0 align-top transition-colors dark:border-slate-800 ${
                               multiSelectMode ? 'cursor-pointer select-none' : 'cursor-text'
                             } ${
                               isMultiSelected
-                                ? 'bg-sky-100/90 ring-2 ring-inset ring-sky-600'
+                                ? 'bg-sky-100/90 ring-2 ring-inset ring-sky-600 dark:bg-sky-900/50 dark:ring-sky-400'
                                 : `${colorPreset.bgClass} ${
-                                    isSelected ? 'ring-2 ring-inset ring-teal-600' : ''
+                                    isSelected ? 'ring-2 ring-inset ring-teal-600 dark:ring-teal-400' : ''
                                   }`
                             }`}
                           >
                             {isMultiSelected && (
                               <span
-                                className="pointer-events-none absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-sky-600 text-white shadow-2xs"
+                                className="pointer-events-none absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-sky-600 text-white shadow-2xs dark:bg-sky-500"
                                 aria-label="Sel dipilih"
                               >
                                 <Check className="h-2.5 w-2.5 stroke-[3]" />
@@ -700,7 +706,7 @@ export function NoteTable({
 
                             {isFormula && !isSelected && !isMultiSelected && (
                               <span
-                                className="pointer-events-none absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-teal-600/70"
+                                className="pointer-events-none absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-teal-600/70 dark:bg-teal-400/80"
                                 title={`Rumus: ${rawVal}`}
                               />
                             )}
@@ -715,12 +721,12 @@ export function NoteTable({
                               <div
                                 className={`min-h-[44px] w-full whitespace-pre-wrap break-words px-3 py-2.5 text-[15px] leading-snug ${
                                   isError
-                                    ? 'font-semibold text-red-600'
+                                    ? 'font-semibold text-red-600 dark:text-red-400'
                                     : isFormula
-                                      ? 'font-semibold text-teal-900'
+                                      ? 'font-semibold text-teal-900 dark:text-teal-300'
                                       : displayVal
-                                        ? 'text-slate-900'
-                                        : 'text-slate-300'
+                                        ? 'text-slate-900 dark:text-slate-100'
+                                        : 'text-slate-300 dark:text-slate-600'
                                 }`}
                               >
                                 {displayVal || 'Tulis...'}
@@ -731,7 +737,7 @@ export function NoteTable({
                       })}
 
                       {!isLocked && (
-                        <td className="border-b border-slate-200 bg-slate-50/50" />
+                        <td className="border-b border-slate-200 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-900/40" />
                       )}
                     </tr>
                   );
@@ -743,12 +749,12 @@ export function NoteTable({
                 <tr>
                   <td
                     colSpan={template.columns.length + 2}
-                    className="border-b border-slate-200 bg-amber-50/50 p-2.5"
+                    className="border-b border-slate-200 bg-amber-50/50 p-2.5 dark:border-slate-800 dark:bg-amber-950/30"
                   >
                     <button
                       type="button"
                       onClick={onAddRow}
-                      className="sticky left-2.5 inline-flex h-10 items-center gap-1.5 rounded-xl border border-dashed border-amber-500 bg-white px-4 text-sm font-semibold text-amber-800 active:bg-amber-100 touch-manipulation"
+                      className="sticky left-2.5 inline-flex h-10 items-center gap-1.5 rounded-xl border border-dashed border-amber-500 bg-white px-4 text-sm font-semibold text-amber-800 active:bg-amber-100 dark:border-amber-600 dark:bg-slate-900 dark:text-amber-300 touch-manipulation"
                     >
                       <Plus className="h-4 w-4" />
                       <span>Tambah Baris</span>

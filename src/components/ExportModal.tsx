@@ -135,29 +135,32 @@ export function ExportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-3 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 p-3 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
       onClick={onClose}
     >
       <div
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-5 shadow-xl dark:border dark:border-slate-800 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 id="export-modal-title" className="text-base font-bold text-slate-900">
-              Ekspor, WhatsApp & Backup
+            <h2
+              id="export-modal-title"
+              className="text-base font-bold text-slate-900 dark:text-slate-100"
+            >
+              Ekspor, WhatsApp &amp; Backup
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               100% diproses di perangkat Anda (tetap jalan offline)
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             aria-label="Tutup menu ekspor"
           >
             <X className="h-5 w-5" />
@@ -166,17 +169,17 @@ export function ExportModal({
 
         {/* Pilihan Cakupan */}
         <div className="mt-4">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-700">
-            Cakupan Data (Excel & PDF)
+          <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            Cakupan Data (Excel &amp; PDF)
           </span>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => setScope('active')}
               className={`min-h-10 rounded-lg px-2 text-xs font-semibold transition-colors ${
                 scope === 'active'
-                  ? 'bg-white text-teal-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-teal-800 shadow-xs dark:bg-slate-700 dark:text-teal-300'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               Tanggal Aktif ({formatDisplayDateShort(activeDate)})
@@ -186,8 +189,8 @@ export function ExportModal({
               onClick={() => setScope('all')}
               className={`min-h-10 rounded-lg px-2 text-xs font-semibold transition-colors ${
                 scope === 'all'
-                  ? 'bg-white text-teal-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-teal-800 shadow-xs dark:bg-slate-700 dark:text-teal-300'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               Semua Tanggal Terisi ({filledCount})
@@ -197,7 +200,7 @@ export function ExportModal({
 
         {/* Bagian Unduh File */}
         <div className="mt-4">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
             Unduh Dokumen
           </h3>
           <div className="grid grid-cols-3 gap-2">
@@ -205,9 +208,9 @@ export function ExportModal({
               type="button"
               disabled={busy}
               onClick={handleExcel}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50 disabled:opacity-60"
+              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-600"
             >
-              <FileSpreadsheet className="h-5 w-5 text-emerald-700" />
+              <FileSpreadsheet className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
               <span>Excel (.xlsx)</span>
             </button>
 
@@ -215,19 +218,19 @@ export function ExportModal({
               type="button"
               disabled={busy}
               onClick={handlePdf}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50 disabled:opacity-60"
+              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-600"
             >
-              <FileText className="h-5 w-5 text-red-600" />
+              <FileText className="h-5 w-5 text-red-600 dark:text-red-400" />
               <span>PDF (.pdf)</span>
             </button>
 
             <button
               type="button"
               onClick={handleCsv}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50"
+              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-600"
               title="Ekspor tabel tanggal aktif ke CSV"
             >
-              <FileDown className="h-5 w-5 text-sky-700" />
+              <FileDown className="h-5 w-5 text-sky-600 dark:text-sky-400" />
               <span>CSV (Aktif)</span>
             </button>
           </div>
@@ -235,8 +238,8 @@ export function ExportModal({
 
         {/* Bagian WhatsApp */}
         <div className="mt-4">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Kirim & Bagikan ke WhatsApp
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Kirim &amp; Bagikan ke WhatsApp
           </h3>
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-2">
@@ -253,7 +256,7 @@ export function ExportModal({
                 type="button"
                 disabled={busy}
                 onClick={() => handleShareWaFile('excel')}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 text-xs font-semibold text-white hover:bg-teal-800 active:bg-teal-900 disabled:opacity-60"
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 text-xs font-semibold text-white hover:bg-teal-800 active:bg-teal-900 disabled:opacity-60 dark:bg-teal-600"
               >
                 <Share2 className="h-4 w-4 shrink-0" />
                 <span>Bagikan Excel</span>
@@ -263,35 +266,35 @@ export function ExportModal({
             <button
               type="button"
               onClick={handleWaText}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 active:bg-emerald-200"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 active:bg-emerald-200 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
             >
-              <MessageCircle className="h-4 w-4 text-emerald-700" />
+              <MessageCircle className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               <span>Kirim Teks ke WA ({formatDisplayDateShort(activeDate)})</span>
             </button>
           </div>
         </div>
 
         {/* Bagian Backup & Restore */}
-        <div className="mt-4 border-t border-slate-100 pt-4">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Backup & Restore Data (.json)
+        <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Backup &amp; Restore Data (.json)
           </h3>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={handleBackup}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 active:bg-slate-200"
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 active:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
-              <Download className="h-4 w-4 text-teal-700" />
+              <Download className="h-4 w-4 text-teal-700 dark:text-teal-400" />
               <span>Unduh Backup</span>
             </button>
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 active:bg-slate-200"
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 active:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
-              <Upload className="h-4 w-4 text-amber-700" />
+              <Upload className="h-4 w-4 text-amber-700 dark:text-amber-400" />
               <span>Restore JSON</span>
             </button>
             <input

@@ -37,6 +37,14 @@ import {
   formatCellRef,
   makeCellColorKey,
 } from './utils/formula';
+import {
+  applyThemeMode,
+  getNextThemeMode,
+  getThemeLabel,
+  loadThemeMode,
+  saveThemeMode,
+  type ThemeMode,
+} from './utils/theme';
 import { parseBackupFile } from './utils/exportUtils';
 import { LoginScreen } from './components/LoginScreen';
 import { TopBar } from './components/TopBar';
@@ -119,6 +127,7 @@ export default function App() {
 function MainApp() {
   const [cloudConfig, setCloudConfig] = useState<CloudConfig | null>(() => loadCloudConfig());
   const [offlineMode, setOfflineMode] = useState<boolean>(() => loadOfflineModeFlag());
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
   const [dataState, setDataState] = useState<AppDataState>(() => loadInitialAppData());
   const [activeDate, setActiveDate] = useState<string>(() => getTodayDateStr());
   const [isLocked, setIsLocked] = useState<boolean>(true);
@@ -170,6 +179,30 @@ function MainApp() {
     () => new Set(getFilledDates(dataState.entries)),
     [dataState.entries]
   );
+
+  // Terapkan tema (Terang / Gelap / Otomatis) & ikuti perubahan tema perangkat real-time
+  useEffect(() => {
+    applyThemeMode(themeMode);
+    if (themeMode !== 'system' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleMediaChange = () => applyThemeMode('system');
+    mq.addEventListener('change', handleMediaChange);
+    return () => mq.removeEventListener('change', handleMediaChange);
+  }, [themeMode]);
+
+  const handleSelectTheme = useCallback(
+    (nextMode: ThemeMode) => {
+      setThemeMode(nextMode);
+      saveThemeMode(nextMode);
+      applyThemeMode(nextMode);
+      showToast(`Tema diubah ke mode ${getThemeLabel(nextMode)}.`, 'info');
+    },
+    [showToast]
+  );
+
+  const handleCycleTheme = useCallback(() => {
+    handleSelectTheme(getNextThemeMode(themeMode));
+  }, [handleSelectTheme, themeMode]);
 
   // Tangkap event instal PWA (Chrome Android / Desktop)
   useEffect(() => {
@@ -1392,6 +1425,8 @@ function MainApp() {
         <LoginScreen
           isBusy={isSyncing}
           errorMessage={lastCloudError}
+          themeMode={themeMode}
+          onCycleTheme={handleCycleTheme}
           onLogin={handleLoginFromScreen}
           onRegister={handleRegisterFromScreen}
           onUseOfflineMode={handleUseOfflineMode}
@@ -1402,7 +1437,7 @@ function MainApp() {
   }
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50">
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50 dark:bg-slate-950">
       <TopBar
         activeDate={activeDate}
         isLocked={isLocked}
@@ -1411,6 +1446,7 @@ function MainApp() {
         syncStatus={syncStatus}
         searchQuery={searchQuery}
         canInstallPwa={Boolean(installPrompt)}
+        themeMode={themeMode}
         onPrevDate={() => handleChangeActiveDate(shiftDateStr(activeDate, -1))}
         onNextDate={() => handleChangeActiveDate(shiftDateStr(activeDate, 1))}
         onTodayDate={() => handleChangeActiveDate(getTodayDateStr())}
@@ -1419,6 +1455,7 @@ function MainApp() {
         onOpenCloudModal={() => setCloudModalOpen(true)}
         onOpenExportModal={() => setExportModalOpen(true)}
         onInstallPwa={() => void handleInstallPwa()}
+        onCycleTheme={handleCycleTheme}
         onSearchChange={setSearchQuery}
         onCopyYesterday={handleCopyYesterdayClick}
       />
@@ -1518,6 +1555,8 @@ function MainApp() {
         syncStatus={syncStatus}
         lastError={lastCloudError}
         isSyncing={isSyncing}
+        themeMode={themeMode}
+        onSelectTheme={handleSelectTheme}
         onSyncNow={async () => {
           if (!cloudConfigRef.current) return;
           const ok = await syncFullWithCloud(cloudConfigRef.current);
