@@ -49,6 +49,7 @@ export interface CloudLoadResponse {
   ok: boolean;
   error?: string;
   message?: string;
+  pinInitialized?: boolean;
   template?: TableTemplate | null;
   templateUpdatedAt?: number;
   entries?: EntriesByDate | null;

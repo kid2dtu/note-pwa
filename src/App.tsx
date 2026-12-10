@@ -20,6 +20,7 @@ import {
   saveTemplateToStorage,
 } from './utils/storage';
 import {
+  cloudChangePin,
   cloudLoad,
   cloudSaveAll,
   cloudSaveEntry,
@@ -193,13 +194,16 @@ export default function App() {
 
   // Sinkronisasi penuh: load dari Cloud -> merge berdasarkan updatedAt -> push yang lebih baru
   const syncFullWithCloud = useCallback(
-    async (cfg: CloudConfig, options?: { silent?: boolean }): Promise<boolean> => {
+    async (
+      cfg: CloudConfig,
+      options?: { silent?: boolean }
+    ): Promise<{ ok: boolean; pinInitialized: boolean }> => {
       if (!navigator.onLine) {
         const msg = 'Perangkat sedang offline. Sambungkan internet untuk sinkronisasi Cloud.';
         setSyncStatus('offline');
         setLastCloudError(msg);
         if (!options?.silent) showToast(msg, 'error');
-        return false;
+        return { ok: false, pinInitialized: false };
       }
 
       setIsSyncing(true);
@@ -257,7 +261,7 @@ export default function App() {
 
         setSyncStatus('synced');
         setLastCloudError(null);
-        return true;
+        return { ok: true, pinInitialized: Boolean(cloudResp.pinInitialized) };
       } catch (err) {
         const message =
           err instanceof Error ? err.message : 'Sinkronisasi Cloud gagal.';
@@ -268,7 +272,7 @@ export default function App() {
         } else if (/pin|url|deploy|server cloud/i.test(message)) {
           showToast(message, 'error');
         }
-        return false;
+        return { ok: false, pinInitialized: false };
       } finally {
         setIsSyncing(false);
       }
@@ -498,16 +502,52 @@ export default function App() {
   // --- Pengaturan Cloud ---
   const handleSaveAndSyncCloud = useCallback(
     async (newConfig: CloudConfig) => {
-      const ok = await syncFullWithCloud(newConfig);
-      if (ok) {
+      const result = await syncFullWithCloud(newConfig);
+      if (result.ok) {
         saveCloudConfig(newConfig);
         setCloudConfig(newConfig);
         cloudConfigRef.current = newConfig;
         setCloudModalOpen(false);
-        showToast('Cloud berhasil terhubung & tersinkron.', 'success');
+        showToast(
+          result.pinInitialized
+            ? 'PIN baru berhasil diatur di Cloud & data tersinkron.'
+            : 'Cloud berhasil terhubung & tersinkron.',
+          'success'
+        );
       }
     },
     [showToast, syncFullWithCloud]
+  );
+
+  const handleChangeCloudPin = useCallback(
+    async (oldPin: string, newPin: string): Promise<boolean> => {
+      const cfg = cloudConfigRef.current;
+      if (!cfg) return false;
+
+      if (!navigator.onLine) {
+        const msg = 'Perangkat sedang offline. Sambungkan internet untuk mengubah PIN Cloud.';
+        setLastCloudError(msg);
+        showToast(msg, 'error');
+        return false;
+      }
+
+      setLastCloudError(null);
+      try {
+        await cloudChangePin({ url: cfg.url, pin: oldPin }, newPin);
+        const updatedConfig: CloudConfig = { url: cfg.url, pin: newPin };
+        saveCloudConfig(updatedConfig);
+        setCloudConfig(updatedConfig);
+        cloudConfigRef.current = updatedConfig;
+        showToast('PIN Cloud berhasil diubah.', 'success');
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Gagal mengubah PIN Cloud.';
+        setLastCloudError(message);
+        showToast(message, 'error');
+        return false;
+      }
+    },
+    [showToast]
   );
 
   const handleDisconnectCloud = useCallback(() => {
@@ -724,6 +764,7 @@ export default function App() {
         lastError={lastCloudError}
         isSyncing={isSyncing}
         onSaveAndSync={handleSaveAndSyncCloud}
+        onChangePin={handleChangeCloudPin}
         onDisconnect={handleDisconnectCloud}
         onClose={() => setCloudModalOpen(false)}
       />

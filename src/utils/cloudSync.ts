@@ -116,6 +116,17 @@ export async function cloudSaveAll(
   });
 }
 
+export async function cloudChangePin(
+  config: CloudConfig,
+  newPin: string
+): Promise<CloudSaveResponse> {
+  return postGas<CloudSaveResponse>(config.url, {
+    pin: config.pin,
+    newPin,
+    action: 'change_pin',
+  });
+}
+
 export interface MergeResult {
   merged: AppDataState;
   cloudIsEmpty: boolean;
