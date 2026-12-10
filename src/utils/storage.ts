@@ -150,7 +150,7 @@ export function createFreshSampleState(): AppDataState {
 }
 
 export const DEFAULT_GAS_URL =
-  'https://script.google.com/macros/s/AKfycbxVsvpWjnJXv72aQd1hgUwXAgtWlu0V5oiKIoA5RB8qt35JV1iVYLUt92BvKlNDnJbl/exec';
+  'https://script.google.com/macros/s/AKfycbyt5-xbXMqKgYuw7bojk3qX5K-okXTcpHhv8tlHoV1A94Ktvl8JxhvZWwZz2zLYkQdS/exec';
 
 export function getDefaultGasUrl(): string {
   const envUrl = import.meta.env.VITE_GAS_URL;
