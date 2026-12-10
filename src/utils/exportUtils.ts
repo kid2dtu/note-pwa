@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import type {
   AppDataState,
   BackupPayload,
@@ -11,6 +8,11 @@ import type {
 } from '../types';
 import { formatDisplayDateLong, formatDisplayDateShort } from './date';
 import { getFilledDates, makeCellKey, validateBackupPayload } from './storage';
+import {
+  evaluateTableFormulas,
+  getCellColorPreset,
+  makeCellColorKey,
+} from './formula';
 
 const MIME_XLSX =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -18,14 +20,35 @@ const MIME_PDF = 'application/pdf';
 const MIME_CSV = 'text/csv;charset=utf-8';
 const MIME_JSON = 'application/json;charset=utf-8';
 
-function buildTableMatrix(
+function buildDisplayMatrix(
   template: TableTemplate,
   entry: DailyEntryMap | undefined
 ): string[][] {
+  const evaluated = evaluateTableFormulas(template, entry ?? {});
   const headerRow = ['', ...template.columns.map((c) => c.label || 'Kolom')];
   const bodyRows = template.rows.map((row) => [
     row.label || 'Baris',
-    ...template.columns.map((col) => entry?.[makeCellKey(row.id, col.id)] ?? ''),
+    ...template.columns.map((col) => evaluated.get(makeCellKey(row.id, col.id))?.display ?? ''),
+  ]);
+  return [headerRow, ...bodyRows];
+}
+
+function buildExcelMatrix(
+  template: TableTemplate,
+  entry: DailyEntryMap | undefined
+): (string | number)[][] {
+  const evaluated = evaluateTableFormulas(template, entry ?? {});
+  const headerRow: (string | number)[] = ['', ...template.columns.map((c) => c.label || 'Kolom')];
+  const bodyRows = template.rows.map((row) => [
+    row.label || 'Baris',
+    ...template.columns.map((col) => {
+      const cell = evaluated.get(makeCellKey(row.id, col.id));
+      if (!cell) return '';
+      if (cell.isFormula && !cell.isError && cell.numericValue !== null) {
+        return cell.numericValue;
+      }
+      return cell.display;
+    }),
   ]);
   return [headerRow, ...bodyRows];
 }
@@ -64,18 +87,19 @@ export function triggerDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export function buildExcelBlob(
+export async function buildExcelBlob(
   template: TableTemplate,
   entries: EntriesByDate,
   activeDate: string,
   scope: ExportScope
-): { blob: Blob; filename: string } {
+): Promise<{ blob: Blob; filename: string }> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
   const dates = getTargetDates(scope, activeDate, entries);
   const usedNames = new Set<string>();
 
   for (const date of dates) {
-    const matrix = buildTableMatrix(template, entries[date]);
+    const matrix = buildExcelMatrix(template, entries[date]);
     const ws = XLSX.utils.aoa_to_sheet(matrix);
     ws['!cols'] = [{ wch: 22 }, ...template.columns.map(() => ({ wch: 24 }))];
     const sheetName = sanitizeSheetName(date, usedNames);
@@ -92,13 +116,13 @@ export function buildExcelBlob(
   return { blob, filename };
 }
 
-export function exportExcelFile(
+export async function exportExcelFile(
   template: TableTemplate,
   entries: EntriesByDate,
   activeDate: string,
   scope: ExportScope
-): string {
-  const { blob, filename } = buildExcelBlob(template, entries, activeDate, scope);
+): Promise<string> {
+  const { blob, filename } = await buildExcelBlob(template, entries, activeDate, scope);
   triggerDownload(blob, filename);
   return filename;
 }
@@ -114,7 +138,7 @@ export function exportCsvFile(
   entries: EntriesByDate,
   activeDate: string
 ): string {
-  const matrix = buildTableMatrix(template, entries[activeDate]);
+  const matrix = buildDisplayMatrix(template, entries[activeDate]);
   const csvContent =
     '\uFEFF' +
     matrix.map((row) => row.map((cell) => escapeCsvCell(cell)).join(',')).join('\r\n');
@@ -124,18 +148,27 @@ export function exportCsvFile(
   return filename;
 }
 
-export function buildPdfBlob(
+export async function buildPdfBlob(
   template: TableTemplate,
   entries: EntriesByDate,
   activeDate: string,
   scope: ExportScope
-): { blob: Blob; filename: string } {
+): Promise<{ blob: Blob; filename: string }> {
+  const [{ jsPDF }, autoTableModule] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
+  const autoTable = autoTableModule.default;
+
   const orientation = template.columns.length > 4 ? 'landscape' : 'portrait';
   const doc = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
   const dates = getTargetDates(scope, activeDate, entries);
 
   dates.forEach((date, index) => {
     if (index > 0) doc.addPage();
+
+    const dateEntry = entries[date] ?? {};
+    const evaluated = evaluateTableFormulas(template, dateEntry);
 
     doc.setFontSize(14);
     doc.setTextColor(15, 118, 110);
@@ -148,7 +181,7 @@ export function buildPdfBlob(
     const head = [['', ...template.columns.map((c) => c.label || 'Kolom')]];
     const body = template.rows.map((row) => [
       row.label || 'Baris',
-      ...template.columns.map((col) => entries[date]?.[makeCellKey(row.id, col.id)] ?? ''),
+      ...template.columns.map((col) => evaluated.get(makeCellKey(row.id, col.id))?.display ?? ''),
     ]);
 
     autoTable(doc, {
@@ -176,6 +209,17 @@ export function buildPdfBlob(
           cellWidth: 38,
         },
       },
+      didParseCell: (hookData) => {
+        if (hookData.section !== 'body' || hookData.column.index === 0) return;
+        const row = template.rows[hookData.row.index];
+        const col = template.columns[hookData.column.index - 1];
+        if (!row || !col) return;
+        const colorId = dateEntry[makeCellColorKey(row.id, col.id)];
+        const preset = getCellColorPreset(colorId);
+        if (preset.pdfRgb) {
+          hookData.cell.styles.fillColor = preset.pdfRgb;
+        }
+      },
     });
   });
 
@@ -188,13 +232,13 @@ export function buildPdfBlob(
   return { blob: new Blob([blob], { type: MIME_PDF }), filename };
 }
 
-export function exportPdfFile(
+export async function exportPdfFile(
   template: TableTemplate,
   entries: EntriesByDate,
   activeDate: string,
   scope: ExportScope
-): string {
-  const { blob, filename } = buildPdfBlob(template, entries, activeDate, scope);
+): Promise<string> {
+  const { blob, filename } = await buildPdfBlob(template, entries, activeDate, scope);
   triggerDownload(blob, filename);
   return filename;
 }
@@ -213,8 +257,8 @@ export async function shareFileToWhatsApp(
 ): Promise<ShareResult> {
   const { blob, filename } =
     kind === 'pdf'
-      ? buildPdfBlob(template, entries, activeDate, scope)
-      : buildExcelBlob(template, entries, activeDate, scope);
+      ? await buildPdfBlob(template, entries, activeDate, scope)
+      : await buildExcelBlob(template, entries, activeDate, scope);
 
   const mimeType = kind === 'pdf' ? MIME_PDF : MIME_XLSX;
   const title =
@@ -240,7 +284,6 @@ export async function shareFileToWhatsApp(
       if (err instanceof DOMException && err.name === 'AbortError') {
         return { mode: 'cancelled', message: 'Berbagi file dibatalkan.' };
       }
-      // Fallback unduh jika Web Share gagal karena pembatasan browser/OS
     }
   }
 
@@ -257,6 +300,7 @@ export function buildWhatsAppText(
   activeDate: string
 ): string {
   const entry = entries[activeDate] || {};
+  const evaluated = evaluateTableFormulas(template, entry);
   const lines: string[] = [];
   lines.push(`*Catatan Harian — ${formatDisplayDateLong(activeDate)}*`);
   lines.push('');
@@ -266,7 +310,7 @@ export function buildWhatsAppText(
   for (const row of template.rows) {
     const colLines: string[] = [];
     for (const col of template.columns) {
-      const val = (entry[makeCellKey(row.id, col.id)] ?? '').trim();
+      const val = (evaluated.get(makeCellKey(row.id, col.id))?.display ?? '').trim();
       if (val) {
         colLines.push(`  • ${col.label || 'Kolom'}: ${val}`);
         filledCount++;

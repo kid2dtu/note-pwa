@@ -52,7 +52,9 @@ export function createEmptyTemplate(): TableTemplate {
 
 export function hasEntryContent(entry?: DailyEntryMap | null): boolean {
   if (!entry) return false;
-  return Object.values(entry).some((val) => typeof val === 'string' && val.trim().length > 0);
+  return Object.entries(entry).some(
+    ([key, val]) => !key.startsWith('__bg__') && typeof val === 'string' && val.trim().length > 0
+  );
 }
 
 export function getFilledDates(entries: EntriesByDate): string[] {

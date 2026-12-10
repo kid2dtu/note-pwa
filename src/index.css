@@ -7,6 +7,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -20,5 +21,19 @@
       Arial,
       sans-serif;
     -webkit-tap-highlight-color: transparent;
+    padding-bottom: env(safe-area-inset-bottom);
   }
+
+  button {
+    touch-action: manipulation;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

@@ -27,9 +27,15 @@ import {
   cloudSaveTemplate,
   mergeCloudAndLocal,
 } from './utils/cloudSync';
+import {
+  evaluateTableFormulas,
+  formatCellRef,
+  makeCellColorKey,
+} from './utils/formula';
 import { parseBackupFile } from './utils/exportUtils';
 import { TopBar } from './components/TopBar';
-import { NoteTable } from './components/NoteTable';
+import { CellToolbar } from './components/CellToolbar';
+import { NoteTable, type ActiveCellCoord } from './components/NoteTable';
 import { DatePickerModal } from './components/DatePickerModal';
 import { CloudModal } from './components/CloudModal';
 import { ExportModal } from './components/ExportModal';
@@ -43,13 +49,35 @@ type ConfirmDialogState =
   | { type: 'restore-json'; payload: BackupPayload }
   | null;
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
 const SYNC_DEBOUNCE_MS = 1500;
+
+function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex >= list.length
+  ) {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
 
 export default function App() {
   const [dataState, setDataState] = useState<AppDataState>(() => loadInitialAppData());
   const [activeDate, setActiveDate] = useState<string>(() => getTodayDateStr());
   const [isLocked, setIsLocked] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [activeCell, setActiveCell] = useState<ActiveCellCoord | null>(null);
 
   const [cloudConfig, setCloudConfig] = useState<CloudConfig | null>(() => loadCloudConfig());
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
@@ -57,6 +85,8 @@ export default function App() {
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastCloudError, setLastCloudError] = useState<string | null>(null);
+
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
@@ -90,6 +120,39 @@ export default function App() {
     [dataState.entries]
   );
 
+  // Tangkap event instal PWA (Chrome Android / Desktop)
+  useEffect(() => {
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const handleInstalled = () => {
+      setInstallPrompt(null);
+      showToast('Aplikasi berhasil diinstal di perangkat Anda.', 'success');
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, [showToast]);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === 'accepted') {
+      setInstallPrompt(null);
+    }
+  }, [installPrompt]);
+
+  // Reset sel aktif ketika tanggal berpindah
+  const handleChangeActiveDate = useCallback((nextDate: string) => {
+    setActiveDate(nextDate);
+    setActiveCell(null);
+  }, []);
+
   // Kirim semua perubahan di antrean pendingSync ke Cloud
   const flushPendingSync = useCallback(
     async (configOverride?: CloudConfig) => {
@@ -112,14 +175,12 @@ export default function App() {
       setSyncStatus('saving');
 
       try {
-        // Kirim template bila ada perubahan tertunda
         if (dataRef.current.pendingSync.template) {
           const snapshotTemplate = dataRef.current.template;
           const snapshotTs = dataRef.current.templateUpdatedAt || Date.now();
           await cloudSaveTemplate(cfg, snapshotTemplate, snapshotTs);
 
           setDataState((prev) => {
-            // Hanya tandai selesai jika tidak ada edit baru selama pengiriman
             const stillSame = prev.templateUpdatedAt === snapshotTs;
             const nextPending = {
               ...prev.pendingSync,
@@ -130,7 +191,6 @@ export default function App() {
           });
         }
 
-        // Kirim tiap tanggal yang tertunda satu per satu
         const datesToPush = [...dataRef.current.pendingSync.dates];
         for (const date of datesToPush) {
           const snapshotEntry = dataRef.current.entries[date] ?? {};
@@ -237,7 +297,6 @@ export default function App() {
           setDataState(mergedState);
           dataRef.current = mergedState;
 
-          // Dorong bagian lokal yang lebih baru dari Cloud
           if (mergeResult.pushTemplate) {
             await cloudSaveTemplate(
               cfg,
@@ -280,7 +339,6 @@ export default function App() {
     [showToast]
   );
 
-  // Sinkron otomatis saat aplikasi dibuka jika Cloud aktif & online
   useEffect(() => {
     const initialCfg = cloudConfigRef.current;
     if (!initialCfg) return;
@@ -292,7 +350,6 @@ export default function App() {
     }
   }, [syncFullWithCloud]);
 
-  // Pantau status jaringan online/offline
   useEffect(() => {
     const handleOnline = () => {
       const cfg = cloudConfigRef.current;
@@ -319,7 +376,6 @@ export default function App() {
     };
   }, [flushPendingSync, syncFullWithCloud]);
 
-  // Bersihkan timer saat unmount
   useEffect(() => {
     return () => {
       if (debounceTimerRef.current !== null) window.clearTimeout(debounceTimerRef.current);
@@ -396,16 +452,45 @@ export default function App() {
     }));
   }, [updateTemplate]);
 
-  // --- Handler Perubahan Data Laci 2 (Catatan Harian) ---
-  const handleCellChange = useCallback(
-    (rowId: string, colId: string, value: string) => {
+  const handleMoveColumn = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      updateTemplate((tpl) => ({
+        ...tpl,
+        columns: moveArrayItem(tpl.columns, fromIndex, toIndex),
+      }));
+    },
+    [updateTemplate]
+  );
+
+  const handleMoveRow = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      updateTemplate((tpl) => ({
+        ...tpl,
+        rows: moveArrayItem(tpl.rows, fromIndex, toIndex),
+      }));
+    },
+    [updateTemplate]
+  );
+
+  // --- Handler Perubahan Data Laci 2 (Catatan Harian & Warna Sel) ---
+  const updateDateEntryKey = useCallback(
+    (entryKey: string, value: string | null) => {
       const now = Date.now();
-      const cellKey = makeCellKey(rowId, colId);
       const targetDate = activeDate;
 
       setDataState((prev) => {
         const prevDateEntry = prev.entries[targetDate] ?? {};
-        const nextDateEntry = { ...prevDateEntry, [cellKey]: value };
+        const nextDateEntry = { ...prevDateEntry };
+        if (value === null || value === '') {
+          if (entryKey.startsWith('__bg__')) {
+            delete nextDateEntry[entryKey];
+          } else {
+            nextDateEntry[entryKey] = '';
+          }
+        } else {
+          nextDateEntry[entryKey] = value;
+        }
+
         const nextEntries = { ...prev.entries, [targetDate]: nextDateEntry };
         const nextEntriesUpdatedAt = { ...prev.entriesUpdatedAt, [targetDate]: now };
 
@@ -435,6 +520,20 @@ export default function App() {
       scheduleDebouncedSync();
     },
     [activeDate, scheduleDebouncedSync]
+  );
+
+  const handleCellChange = useCallback(
+    (rowId: string, colId: string, value: string) => {
+      updateDateEntryKey(makeCellKey(rowId, colId), value);
+    },
+    [updateDateEntryKey]
+  );
+
+  const handleCellColorChange = useCallback(
+    (rowId: string, colId: string, colorId: string) => {
+      updateDateEntryKey(makeCellColorKey(rowId, colId), colorId || null);
+    },
+    [updateDateEntryKey]
   );
 
   // --- Salin Kemarin ---
@@ -600,6 +699,7 @@ export default function App() {
       savePendingSyncToStorage(restoredState.pendingSync);
       setDataState(restoredState);
       dataRef.current = restoredState;
+      setActiveCell(null);
       setExportModalOpen(false);
 
       const cfg = cloudConfigRef.current;
@@ -656,6 +756,7 @@ export default function App() {
         ...tpl,
         columns: tpl.columns.filter((c) => c.id !== colId),
       }));
+      setActiveCell((prev) => (prev?.colId === colId ? null : prev));
       showToast('Kolom berhasil dihapus.', 'info');
     } else if (confirmDialog.type === 'delete-row') {
       const rowId = confirmDialog.id;
@@ -663,6 +764,7 @@ export default function App() {
         ...tpl,
         rows: tpl.rows.filter((r) => r.id !== rowId),
       }));
+      setActiveCell((prev) => (prev?.rowId === rowId ? null : prev));
       showToast('Baris berhasil dihapus.', 'info');
     } else if (confirmDialog.type === 'copy-yesterday') {
       executeCopyFromDate(confirmDialog.yesterdayDate);
@@ -710,6 +812,32 @@ export default function App() {
 
   const activeEntry = dataState.entries[activeDate] ?? {};
 
+  // Data untuk CellToolbar saat ada sel yang aktif
+  const activeCellInfo = useMemo(() => {
+    if (!activeCell) return null;
+    const rowIndex = dataState.template.rows.findIndex((r) => r.id === activeCell.rowId);
+    const colIndex = dataState.template.columns.findIndex((c) => c.id === activeCell.colId);
+    if (rowIndex === -1 || colIndex === -1) return null;
+
+    const evaluated = evaluateTableFormulas(dataState.template, activeEntry);
+    const cellKey = makeCellKey(activeCell.rowId, activeCell.colId);
+    const evalCell = evaluated.get(cellKey);
+    const colorId = activeEntry[makeCellColorKey(activeCell.rowId, activeCell.colId)] ?? '';
+
+    return {
+      rowId: activeCell.rowId,
+      colId: activeCell.colId,
+      cellRefLabel: formatCellRef(colIndex, rowIndex),
+      rowLabel: dataState.template.rows[rowIndex].label || `Baris ${rowIndex + 1}`,
+      colLabel: dataState.template.columns[colIndex].label || `Kolom ${colIndex + 1}`,
+      rawValue: evalCell?.raw ?? '',
+      displayValue: evalCell?.display ?? '',
+      isFormula: Boolean(evalCell?.isFormula),
+      isError: Boolean(evalCell?.isError),
+      colorId,
+    };
+  }, [activeCell, activeEntry, dataState.template]);
+
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50">
       <TopBar
@@ -718,16 +846,43 @@ export default function App() {
         cloudConnected={Boolean(cloudConfig)}
         syncStatus={syncStatus}
         searchQuery={searchQuery}
-        onPrevDate={() => setActiveDate((d) => shiftDateStr(d, -1))}
-        onNextDate={() => setActiveDate((d) => shiftDateStr(d, 1))}
-        onTodayDate={() => setActiveDate(getTodayDateStr())}
+        canInstallPwa={Boolean(installPrompt)}
+        onPrevDate={() => handleChangeActiveDate(shiftDateStr(activeDate, -1))}
+        onNextDate={() => handleChangeActiveDate(shiftDateStr(activeDate, 1))}
+        onTodayDate={() => handleChangeActiveDate(getTodayDateStr())}
         onOpenCalendar={() => setCalendarOpen(true)}
         onToggleLock={() => setIsLocked((locked) => !locked)}
         onOpenCloudModal={() => setCloudModalOpen(true)}
         onOpenExportModal={() => setExportModalOpen(true)}
+        onInstallPwa={() => void handleInstallPwa()}
         onSearchChange={setSearchQuery}
         onCopyYesterday={handleCopyYesterdayClick}
       />
+
+      {activeCellInfo && (
+        <CellToolbar
+          cellRefLabel={activeCellInfo.cellRefLabel}
+          rowLabel={activeCellInfo.rowLabel}
+          colLabel={activeCellInfo.colLabel}
+          rawValue={activeCellInfo.rawValue}
+          displayValue={activeCellInfo.displayValue}
+          isFormula={activeCellInfo.isFormula}
+          isError={activeCellInfo.isError}
+          colorId={activeCellInfo.colorId}
+          onChangeValue={(val) =>
+            handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, val)
+          }
+          onInsertSnippet={(snippet) => {
+            const current = activeCellInfo.rawValue;
+            const nextVal = current.trim() === '' ? snippet : `${current}${snippet.replace(/^=/, '')}`;
+            handleCellChange(activeCellInfo.rowId, activeCellInfo.colId, nextVal);
+          }}
+          onSelectColor={(colorId) =>
+            handleCellColorChange(activeCellInfo.rowId, activeCellInfo.colId, colorId)
+          }
+          onClose={() => setActiveCell(null)}
+        />
+      )}
 
       <main className="flex min-h-0 flex-1 flex-col">
         <NoteTable
@@ -735,11 +890,15 @@ export default function App() {
           entry={activeEntry}
           isLocked={isLocked}
           searchQuery={searchQuery}
+          activeCell={activeCell}
+          onSelectCell={setActiveCell}
           onCellChange={handleCellChange}
           onColumnLabelChange={handleColumnLabelChange}
           onRowLabelChange={handleRowLabelChange}
           onAddColumn={handleAddColumn}
           onAddRow={handleAddRow}
+          onMoveColumn={handleMoveColumn}
+          onMoveRow={handleMoveRow}
           onRequestDeleteColumn={(id, label) =>
             setConfirmDialog({ type: 'delete-col', id, label })
           }
@@ -753,7 +912,7 @@ export default function App() {
         open={calendarOpen}
         activeDate={activeDate}
         filledDates={filledDatesSet}
-        onSelectDate={setActiveDate}
+        onSelectDate={handleChangeActiveDate}
         onClose={() => setCalendarOpen(false)}
       />
 

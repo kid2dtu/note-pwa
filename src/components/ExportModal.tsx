@@ -46,12 +46,20 @@ export function ExportModal({
 
   const filledCount = getFilledDates(dataState.entries).length;
 
-  const handleExcel = () => {
+  const handleExcel = async () => {
+    setBusy(true);
     try {
-      const filename = exportExcelFile(dataState.template, dataState.entries, activeDate, scope);
+      const filename = await exportExcelFile(
+        dataState.template,
+        dataState.entries,
+        activeDate,
+        scope
+      );
       onNotify(`File ${filename} berhasil diunduh.`, 'success');
     } catch {
       onNotify('Gagal membuat file Excel.', 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -64,12 +72,20 @@ export function ExportModal({
     }
   };
 
-  const handlePdf = () => {
+  const handlePdf = async () => {
+    setBusy(true);
     try {
-      const filename = exportPdfFile(dataState.template, dataState.entries, activeDate, scope);
+      const filename = await exportPdfFile(
+        dataState.template,
+        dataState.entries,
+        activeDate,
+        scope
+      );
       onNotify(`File ${filename} berhasil diunduh.`, 'success');
     } catch {
       onNotify('Gagal membuat file PDF.', 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -187,8 +203,9 @@ export function ExportModal({
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
+              disabled={busy}
               onClick={handleExcel}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50"
+              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50 disabled:opacity-60"
             >
               <FileSpreadsheet className="h-5 w-5 text-emerald-700" />
               <span>Excel (.xlsx)</span>
@@ -196,8 +213,9 @@ export function ExportModal({
 
             <button
               type="button"
+              disabled={busy}
               onClick={handlePdf}
-              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50"
+              className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-800 hover:border-teal-300 hover:bg-teal-50/40 active:bg-teal-50 disabled:opacity-60"
             >
               <FileText className="h-5 w-5 text-red-600" />
               <span>PDF (.pdf)</span>

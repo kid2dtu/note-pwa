@@ -8,6 +8,7 @@ import {
   Lock,
   LockOpen,
   Search,
+  Smartphone,
   X,
 } from 'lucide-react';
 import type { SyncStatus } from '../types';
@@ -19,6 +20,7 @@ interface TopBarProps {
   cloudConnected: boolean;
   syncStatus: SyncStatus;
   searchQuery: string;
+  canInstallPwa: boolean;
   onPrevDate: () => void;
   onNextDate: () => void;
   onTodayDate: () => void;
@@ -26,6 +28,7 @@ interface TopBarProps {
   onToggleLock: () => void;
   onOpenCloudModal: () => void;
   onOpenExportModal: () => void;
+  onInstallPwa: () => void;
   onSearchChange: (value: string) => void;
   onCopyYesterday: () => void;
 }
@@ -36,6 +39,7 @@ export function TopBar({
   cloudConnected,
   syncStatus,
   searchQuery,
+  canInstallPwa,
   onPrevDate,
   onNextDate,
   onTodayDate,
@@ -43,6 +47,7 @@ export function TopBar({
   onToggleLock,
   onOpenCloudModal,
   onOpenExportModal,
+  onInstallPwa,
   onSearchChange,
   onCopyYesterday,
 }: TopBarProps) {
@@ -90,6 +95,19 @@ export function TopBar({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {canInstallPwa && (
+              <button
+                type="button"
+                onClick={onInstallPwa}
+                className="flex h-10 items-center gap-1 rounded-xl border border-teal-300 bg-teal-50 px-2.5 text-xs font-semibold text-teal-800 active:bg-teal-100"
+                aria-label="Instal aplikasi ke layar utama"
+                title="Instal sebagai aplikasi (PWA)"
+              >
+                <Smartphone className="h-4 w-4" />
+                <span className="hidden sm:inline">Instal</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onToggleLock}
