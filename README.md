@@ -238,3 +238,7 @@ npm run preview
 - **Hashed PINs:** PINs are never stored in plain text in Google Sheets — the backend stores a salted `SHA-256` hash per user.
 - **Multi-User Isolation:** Every Cloud request verifies the `username + PIN` pair and only reads/writes rows belonging to that account.
 - **No Arbitrary Code Execution:** The spreadsheet formula engine uses a dedicated expression parser without `eval()` or `new Function()`.
+
+## License
+
+This project is open-source and licensed under the [MIT License](LICENSE).

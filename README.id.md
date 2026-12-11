@@ -238,3 +238,8 @@ npm run preview
 - **PIN Ter-hash:** PIN tidak pernah disimpan dalam bentuk teks biasa di Google Sheets — server menyimpannya sebagai hash `SHA-256` dengan *salt* acak per pengguna.
 - **Isolasi Multi-User:** Setiap permintaan Cloud selalu memverifikasi pasangan `username + PIN` dan hanya membaca/menulis baris milik akun tersebut.
 - **Bebas Evaluasi Kode Berbahaya:** Engine rumus spreadsheet memakai parser ekspresi sendiri tanpa `eval()` atau `new Function()`.
+
+## Lisensi
+
+Proyek ini bersifat open-source dan dirilis di bawah [Lisensi MIT](LICENSE).
+
