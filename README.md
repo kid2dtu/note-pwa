@@ -1,143 +1,167 @@
-# Catatan Tabel Harian (PWA)
+> Language: **English** | [Bahasa Indonesia](README.id.md)
 
-Aplikasi web **PWA (Progressive Web App)** catatan harian berbentuk tabel dengan desain **mobile-first** (nyaman dipakai satu jempol di HP Android maupun desktop), antarmuka **100% bahasa Indonesia**, bekerja **Offline-First** (tetap penuh berjalan saat mode pesawat), dilengkapi **rumus dasar spreadsheet**, **pewarnaan sel**, **geser urutan baris/kolom**, **ekspor Excel/PDF/CSV/WhatsApp**, serta **sinkronisasi Cloud otomatis dua arah multi-pengguna** melalui Google Sheets & Google Apps Script.
+# Daily Table Notes (PWA)
 
----
-
-## Fitur Utama
-
-### 1. Pencatatan Harian & Tabel Dual-Sticky
-- **Dual-Sticky Table:** Baris Header menempel di atas, Kolom Pertama menempel di kiri, dan sel pojok kiri atas terkunci di kedua arah agar selalu terlihat saat scroll.
-- **Auto-Save Instan:** Ketuk sel mana saja untuk langsung mengetik — seluruh isi langsung tersimpan ke perangkat (`localStorage`) tanpa tombol simpan manual.
-- **Arsitektur "2 Laci" Berbasis ID Unik:** Kerangka tabel (`template`) dan isi harian (`entries`) disimpan terpisah memakai ID unik (`rowId__colId`). Mengganti nama atau menggeser urutan baris/kolom **tidak akan merusak atau menukar catatan di tanggal-tanggal lama**.
-- **Navigasi Tanggal & Kalender Mini:** Tombol `<` (kemarin), tanggal aktif (`10 Des 2026`), `>` (besok), `Hari Ini`, serta popup kalender mini dengan **tanda titik** pada tanggal yang sudah memiliki catatan.
-- **Alat Bantu Harian:** **Cari Cepat** untuk menyaring baris secara instan dan **Salin Kemarin** (1 klik menyalin seluruh isi & warna sel dari hari sebelumnya ke tanggal aktif, dengan konfirmasi bila tanggal aktif sudah terisi).
-
-### 2. Mode Gembok Kerangka (🔒) & Geser Baris/Kolom
-- **Default Terkunci:** Mencegah nama kolom/baris terubah tanpa sengaja saat mencatat cepat.
-- **Saat Terbuka:**
-  - Edit nama Header & Kolom Pertama secara langsung.
-  - Tambah baris (`+ Baris`), tambah kolom (`+ Kolom`), atau hapus dengan modal konfirmasi.
-  - **Geser Urutan Baris & Kolom:** Gunakan tombol panah cepat (`←` `→` / `↑` `↓`) atau tahan & seret pegangan `⠿` (mendukung layar sentuh HP & mouse).
-
-### 3. Pewarnaan Sel & Rumus Dasar Spreadsheet
-- **8 Pilihan Warna Sel Cepat:** Ketuk sel mana saja untuk memunculkan Bar Sel Aktif dengan palet warna (*Bening, Kuning, Hijau, Biru, Merah, Ungu, Oranye, Abu-abu*). Warna tersinkron ke Cloud dan ikut tampil pada hasil Ekspor PDF.
-- **Rumus Dasar Spreadsheet (100% Lokal & Offline):**
-  - Koordinat sel otomatis ditampilkan pada header kolom (`A`, `B`, `C`, ...) dan baris (`1`, `2`, `3`, ...).
-  - Mendukung aritmetika (`+`, `-`, `*`, `/`, `^`, `%`, tanda kurung), pembanding (`=`, `<>`, `<`, `>`, `<=`, `>=`), pemisah argumen `,` maupun `;`, serta format angka Indonesia (`Rp 10.000`, `25.000`, `12,5`).
-  - Dilengkapi tombol rumus cepat (`=SUM`, `=AVG`, `=MIN`, `=MAX`, `=COUNT`, `=IF`) dan fitur **ketuk sel lain** untuk menyisipkan koordinat sel secara otomatis saat menulis rumus.
-
-### 4. Ekspor, WhatsApp & Backup (100% Client-Side)
-Semua proses ekspor dijalankan langsung di perangkat (tetap berfungsi tanpa internet), dengan pilihan cakupan **Tanggal Aktif** atau **Semua Tanggal Terisi**:
-- **Excel (`.xlsx`):** Menggunakan `xlsx` (SheetJS); jika memilih semua tanggal, setiap tanggal otomatis menjadi sheet terpisah.
-- **PDF (`.pdf`):** Menggunakan `jspdf` + `jspdf-autotable` lengkap dengan judul tanggal dan warna sel.
-- **CSV (`.csv`):** Unduh tabel tanggal aktif dalam format UTF-8 siap buka di Excel.
-- **Bagikan PDF & Excel ke WhatsApp:** Memakai Web Share API (`navigator.share`) untuk langsung membuka menu Share Android/WhatsApp (otomatis unduh file jika browser desktop tidak mendukung).
-- **Kirim Teks ke WhatsApp:** Mengubah catatan tanggal aktif menjadi pesan rapi dan membuka `wa.me`.
-- **Backup & Restore (`.json`):** Unduh seluruh kerangka + catatan ke `.json`, dan pulihkan kembali kapan saja (otomatis sinkron penuh ke Cloud bila akun aktif).
-
-### 5. Multi-User Cloud Sync Otomatis & PWA Offline-First
-- **Login Multi-Pengguna (Nama Pengguna + PIN):** Satu aplikasi & satu Google Sheets bisa dipakai oleh banyak pengguna; data tiap pengguna tersimpan terpisah dan dilindungi hash `SHA-256 + salt`.
-- **Sinkronisasi Otomatis Dua Arah:**
-  - Kirim perubahan otomatis 1,5 detik setelah berhenti mengetik.
-  - Kirim segera (`keepalive`) saat aplikasi di-minimize/ditutup.
-  - Tarik pembaruan otomatis saat kembali ke aplikasi, saat sinyal kembali dari mode pesawat, serta cek berkala tiap 30 detik.
-  - Penggabungan aman per kerangka & per tanggal dengan selalu memilih versi `updatedAt` paling baru.
-- **PWA Siap Instal:** Tanpa CDN eksternal, precache penuh seluruh aset + modul ekspor (`workbox`), tombol instal 1-klik (`beforeinstallprompt`), dan pembaruan otomatis (`registerType: 'autoUpdate'`).
+A **mobile-first Progressive Web App (PWA)** for daily table-based notes (with a 100% Bahasa Indonesia user interface), engineered to be **Offline-First** (fully functional in airplane mode) and thumb-friendly on Android phones as well as desktop browsers. Packed with **spreadsheet formulas**, **cell coloring**, **multi-cell selection**, **row/column reordering**, **auto-fit column widths**, **Light/Dark/Auto themes**, **client-side Excel/PDF/CSV/WhatsApp export**, and **two-way automatic multi-user Cloud sync** powered by Google Sheets & Google Apps Script.
 
 ---
 
-## Panduan Penggunaan Aplikasi
+## Key Features
 
-### 1. Masuk atau Daftar Akun Pertama Kali
-1. Buka aplikasi → layar **Masuk / Daftar Akun Baru** akan muncul.
-2. Jika baru pertama kali menggunakan, pilih tab **Daftar Akun Baru**:
-   - Isi **Nama Pengguna** (3–32 karakter: huruf kecil, angka, `.`, `_`, atau `-`, contoh: `budi` atau `ani_01`).
-   - Buat **PIN Rahasia** (minimal 4 karakter) lalu ulangi PIN.
-   - Tekan **Daftar & Mulai Mencatat**.
-3. Jika sudah punya akun (misal membuka dari perangkat kedua), pilih tab **Masuk**, masukkan Nama Pengguna & PIN yang sama — seluruh catatan Anda akan otomatis ditarik dari Cloud.
-4. *(Opsional)* Jika ingin mencatat hanya di perangkat ini tanpa akun Cloud, ketuk **Gunakan Mode Offline Saja (Tanpa Akun)** di bagian bawah.
+### 1. Daily Logging & Dual-Sticky Table
+- **Dual-Sticky Layout:** Header row stays pinned at the top, the first column stays pinned on the left, and the top-left corner cell locks on both axes while scrolling.
+- **Auto-Fit Column Widths:** Both the live table and exported `.xlsx` spreadsheets automatically adjust column widths to fit cell contents while keeping touch targets comfortable on mobile screens.
+- **Instant Auto-Save & 15-Step Undo:** Tap any cell to type — every edit saves immediately to `localStorage` with no manual save button. Includes a 15-step **Undo** stack accessible from the top bar, Toast action buttons, and `Ctrl+Z`.
+- **ID-Based "2-Drawer" Architecture:** Table structure (`template`) and daily cell values (`entries`) are stored separately using stable unique IDs (`rowId__colId`). Renaming or reordering rows/columns **never corrupts or shifts historical dates**.
+- **Date Navigation & Mini Calendar:** `<` (previous day), active date button (`10 Des 2026`), `>` (next day), `Hari Ini` (Today), plus a mini calendar modal with **dot indicators** on dates that contain notes.
+- **Daily Utilities:** Instant **Quick Search** to filter rows by label, one-tap **Copy Yesterday** (clones values & cell colors from the previous day with overwrite confirmation), and a **Smart Compact Mobile Header** that collapses the search row while editing a cell to give more vertical room above the virtual keyboard.
 
-> Setelah masuk 1 kali, sesi Anda tersimpan di perangkat. Anda tetap bisa membuka dan mencatat penuh walau HP dalam **mode pesawat**.
+### 2. Structure Lock Mode (🔒) & Row/Column Reordering
+- **Locked by Default:** Prevents accidental header or row label edits during fast daily note-taking.
+- **When Unlocked:**
+  - Inline edit column headers and row labels.
+  - Add rows (`+ Baris`), add columns (`+ Kolom`), or delete them with a confirmation modal.
+  - **Easy Reordering:** Use one-tap arrow buttons (`←` `→` / `↑` `↓`) or press-and-drag the `⠿` grip handle (works smoothly with both mobile touch and desktop mouse).
 
-### 2. Mengubah Struktur Tabel (Mode Gembok)
-1. Ketuk tombol **Gembok (🔒)** di bar atas untuk membuka mode edit kerangka.
-2. **Ubah Nama:** Ketuk langsung teks di header kolom atau kolom pertama untuk mengganti namanya.
-3. **Tambah:** Ketuk tombol **+ Baris** atau **+ Kolom**.
-4. **Geser Posisi:** Ketuk tombol panah (`←` `→` / `↑` `↓`) atau tahan & seret pegangan **`⠿`**.
-5. **Hapus:** Ketuk ikon tempat sampah lalu konfirmasi.
-6. Ketuk tombol **Gembok** lagi untuk mengunci kembali agar nyaman saat mencatat harian.
+### 3. Cell Coloring, Mobile Numeric Keyboard & Spreadsheet Formulas
+- **8 Quick Cell Colors:** Tap any cell to reveal the Active Cell Bar with an 8-color palette (*None, Yellow, Green, Blue, Red, Purple, Orange, Gray*). Colors sync to the Cloud and render inside exported PDFs.
+- **Mobile-First Numeric Keyboard & Calculator Operator Bar:**
+  - Opens the **numeric keyboard (`123` / `decimal`) by default** on mobile devices, paired with a one-tap **`123` / `ABC`** toggle to switch to letters anytime.
+  - A quick operator strip (**`=`, `+`, `-`, `*`, `/`, `:`, `(`, `)`, `%`**) sits right above the numeric keyboard. Tapping `+ - * /` right after a plain number automatically prefixes `=` so it calculates immediately!
+  - Quick **`↓`** (next row) and **`→`** (next column) buttons advance between cells without dismissing the mobile keyboard (desktop supports `Enter`, `Tab`, `Shift+Tab`, and `Esc`).
+- **Built-in Spreadsheet Formula Engine (100% Local & Offline):**
+  - Displays column letters (`A`, `B`, `C`, ...) and row numbers (`1`, `2`, `3`, ...) automatically.
+  - Supports arithmetic (`+`, `-`, `*`, `/`, `^`, `%`, parentheses with auto-closing), comparisons (`=`, `<>`, `<`, `>`, `<=`, `>=`), both `,` and `;` argument separators, and Indonesian currency/number formats (`Rp 10.000`, `25.000`, `12,5`).
+  - Includes quick formula chips (`=SUM`, `=AVG`, `=MIN`, `=MAX`, `=COUNT`, `=IF`) and **tap-to-insert cell references** while writing formulas.
 
-### 3. Mewarnai Sel & Memakai Rumus Spreadsheet
-1. Ketuk sel mana saja → **Bar Sel Aktif (`fx`)** muncul tepat di atas tabel.
-2. **Mewarnai Sel:** Ketuk salah satu bulatan warna di bar tersebut (ketuk warna putih paling kiri untuk menghapus warna).
-3. **Menulis Rumus:** Awali isi sel dengan tanda `=` atau ketuk chip rumus cepat (`=SUM`, `=AVG`, dst.).
+### 4. Multi-Cell Selection & Batch Actions
+- **How to Select:** Long-press any non-editing cell (~0.4s) on mobile, tap **Pilih (☑)** in the Active Cell Bar, or use `Ctrl+Click` / `Shift+Click` (rectangular range) on desktop.
+- **Batch Operations:**
+  - **Cross-Date Copy & Paste:** Copy blocks of cells (preserving relative layout and cell colors, plus TSV text to the system clipboard for Excel/WhatsApp) and paste into another location or even another date.
+  - **Batch Clear & Batch Color:** Clear values or apply any color to all selected cells in one tap (with instant **Undo**).
+  - **Live Numeric Summary:** Selecting 2 or more numeric cells automatically shows their **Total (Sum)** and **Average** right in the selection bar.
 
-| Contoh Rumus | Fungsi |
+### 5. Export, WhatsApp Sharing & Backup (100% Client-Side)
+All exports run locally on-device (fully functional offline) with a choice of **Active Date** or **All Filled Dates**:
+- **Excel (`.xlsx`):** Powered by `xlsx` (SheetJS) with auto-fit column widths; exports each filled date into its own sheet when choosing all dates.
+- **PDF (`.pdf`):** Powered by `jspdf` + `jspdf-autotable` with date headers, evaluated formula results, and cell background colors.
+- **CSV (`.csv`):** UTF-8 CSV download for the active date.
+- **Share PDF & Excel to WhatsApp:** Uses the Web Share API (`navigator.share`) to open the native Android/WhatsApp share sheet (automatically falls back to downloading the file on unsupported desktop browsers).
+- **Send Text to WhatsApp:** Formats the active date's table into a clean chat message and opens `wa.me`.
+- **JSON Backup & Restore (`.json`):** Export the entire template + all entries as `.json` and restore anytime (automatically triggers a full Cloud sync when logged in).
+
+### 6. Light/Dark/Auto Theme, Multi-User Cloud Sync & Offline-First PWA
+- **Theme Modes (Light / Dark / System Auto):** Follows device appearance in real time, prevents white flash on launch (*anti-flash* script), and updates the Android status bar `theme-color`.
+- **Multi-User Accounts (Username + PIN):** A single deployment and Google Sheet can serve multiple users with fully isolated data and `SHA-256 + salt` hashed PINs.
+- **Two-Way Automatic Cloud Sync:**
+  - Auto-pushes edits 1.5 seconds after typing stops.
+  - Flushes pending changes immediately (`keepalive`) when the app is minimized or closed.
+  - Auto-pulls updates when returning to the app, when coming back online, and every 30 seconds while active.
+  - Safe timestamp-based merging (`updatedAt`) per template and per date.
+- **Installable PWA:** Zero external CDNs, full Workbox asset & lazy-chunk precaching, one-tap install button (`beforeinstallprompt`), and automatic updates (`registerType: 'autoUpdate'`).
+
+---
+
+## User Guide
+
+### 1. First-Time Login or Registration
+1. Open the app — the **Login / Register** screen appears on first launch.
+2. To create a new account, switch to **Daftar Akun Baru** (Register):
+   - Enter a **Username** (3–32 characters: lowercase letters, numbers, `.`, `_`, or `-`, e.g. `budi` or `ani_01`).
+   - Choose a **Secret PIN** (minimum 4 characters) and confirm it.
+   - Tap **Daftar & Mulai Mencatat**.
+3. On a second device, choose **Masuk** (Login) and enter the same Username & PIN — all your notes sync down automatically.
+4. *(Optional)* To use the app strictly on-device without a Cloud account, tap **Gunakan Mode Offline Saja (Tanpa Akun)** at the bottom.
+
+> Once signed in, your session stays stored locally so the app opens directly to your notes even in **airplane mode**.
+
+### 2. Editing Table Structure (Lock Mode)
+1. Tap the **Lock (🔒)** button in the top bar to unlock structure editing.
+2. **Rename:** Tap any column header or first-column label to edit its text inline.
+3. **Add:** Tap **+ Baris** (Add Row) or **+ Kolom** (Add Column).
+4. **Reorder:** Tap the arrow buttons (`←` `→` / `↑` `↓`) or drag the **`⠿`** grip handle.
+5. **Delete:** Tap the trash icon and confirm.
+6. Tap the **Lock** button again to lock the structure back for distraction-free daily entry.
+
+### 3. Cell Coloring, Numeric Keyboard & Formulas
+1. Tap any cell — the **Active Cell Bar (`fx`)** appears above the table and opens the mobile numeric keyboard (`123`) by default.
+2. **Switch Keyboard:** Tap **`123` / `ABC`** to toggle between numeric and text keyboards.
+3. **Quick Cell Navigation:** Tap **`↓`** or **`→`** (or press **Enter** / **Tab**) to step to the next cell without closing the mobile keyboard.
+4. **Color a Cell:** Tap any color dot in the palette bar (tap the leftmost white swatch to clear color).
+5. **Write Formulas:** Start with **`=`**, tap an operator (`+`, `-`, `*`, `/`) after a number, or tap a formula chip (`=SUM`, `=AVG`, etc.).
+
+| Formula Example | Description |
 |---|---|
-| `=A1+B1` | Penjumlahan dua sel (`+`, `-`, `*`, `/`, `^`) |
-| `=A1*10%` | Menghitung persentase |
-| `=SUM(A1:A5)` atau `=JUMLAH(A1:A5)` | Menjumlahkan rentang sel |
-| `=AVERAGE(B1:B5)` atau `=AVG(B1:B5)` | Menghitung rata-rata |
-| `=MIN(A1:C1)` / `=MAX(A1:C1)` | Mencari nilai terkecil / terbesar |
-| `=COUNT(A1:A5)` / `=COUNTA(A1:A5)` | Menghitung sel angka / sel terisi |
-| `=ROUND(A1/B1; 2)` | Membulatkan hasil ke 2 angka desimal |
-| `=IF(A1>=50000; "Tercapai"; "Belum")` | Kondisi logika Ya/Tidak |
+| `=A1+B1` | Basic arithmetic (`+`, `-`, `*`, `/`, `^`) |
+| `=A1*10%` | Percentage calculation |
+| `=SUM(A1:A5)` or `=JUMLAH(A1:A5)` | Sum of a cell range |
+| `=AVERAGE(B1:B5)` or `=AVG(B1:B5)` | Average of a cell range |
+| `=MIN(A1:C1)` / `=MAX(A1:C1)` | Minimum / maximum value |
+| `=COUNT(A1:A5)` / `=COUNTA(A1:A5)` | Count numeric / non-empty cells |
+| `=ROUND(A1/B1; 2)` | Round to 2 decimal places |
+| `=IF(A1>=50000; "Tercapai"; "Belum")` | Conditional logic |
 
-> **Tips di HP:** Saat rumus Anda diakhiri `(`, `:`, `,`, `;`, atau operator seperti `+`, cukup **ketuk sel lain di tabel** untuk menyisipkan alamat selnya secara otomatis.
+> **Mobile Tip:** Whenever a formula ends with `(`, `:`, `,`, `;`, or an operator such as `+`, simply **tap another cell in the table** to insert its cell coordinate automatically.
 
-### 4. Mengganti PIN atau Keluar Akun
-- Ketuk **ikon Awan (Cloud)** di bar atas untuk melihat status sinkron, menekan **Sinkronkan Sekarang**, membuka **Ubah PIN**, atau **Keluar Akun**.
-- Saat **Keluar Akun**, perubahan terakhir dikirim dulu ke Cloud (bila online), lalu data lokal dibersihkan agar aman dipakai bergantian dengan akun lain di perangkat yang sama.
+### 4. Multi-Cell Selection & Undo
+1. **Long-press** any non-editing cell on mobile, or tap **Pilih (☑)** in the Active Cell Bar.
+2. Tap additional cells to select/deselect (or tap **Semua** to select all visible cells). Selecting 2+ numeric cells immediately displays their **Total** and **Average**.
+3. Tap **Salin** (Copy), **Tempel** (Paste — works across dates), **Hapus** (Clear), or pick a color to style all selected cells at once.
+4. Made a mistake? Tap **Urungkan** on the Toast notification or the **Undo (↺)** icon in the top bar (`Ctrl+Z` on desktop).
 
-### 5. Memasang sebagai Aplikasi (PWA) di HP
-- **Android (Chrome):** Ketuk tombol **Instal** di bar atas aplikasi (atau menu titik tiga `⋮` → **Instal aplikasi / Tambahkan ke layar utama**).
-- **iPhone / iPad (Safari):** Ketuk tombol **Bagikan (Share)** → **Tambahkan ke Layar Utama (Add to Home Screen)**.
+### 5. Switching Theme, Changing PIN, or Logging Out
+- Tap the **Theme icon** (`Monitor` / `Sun` / `Moon`) in the top bar or open the **Cloud icon** modal to pick **Terang (Light) | Gelap (Dark) | Otomatis (Auto)**.
+- Inside the **Cloud** modal you can also trigger **Sinkronkan Sekarang** (Sync Now), **Ubah PIN** (Change PIN), or **Keluar Akun** (Logout).
+- Logging out automatically flushes pending edits when online (or warns you if offline with unsynced edits) and clears local session data so shared devices stay private.
+
+### 6. Installing as a PWA on Mobile
+- **Android (Chrome):** Tap the **Instal** button in the top bar (or open Chrome menu `⋮` → **Install app / Add to Home screen**).
+- **iOS (Safari):** Tap **Share** → **Add to Home Screen**.
 
 ---
 
-## Setup Backend Sendiri (Google Sheets + Apps Script)
+## Self-Hosting Backend Setup (Google Sheets + Apps Script)
 
-Jika Anda ingin menjalankan aplikasi ini dengan database Google Sheets pribadi Anda sendiri:
+To run this app against your own private Google Sheet database:
 
-1. Buat **Google Sheets** baru di Google Drive (biarkan isinya kosong — tab `Users`, `Meta`, dan `Entries` akan dibuat otomatis).
-2. Klik menu **Extensions → Apps Script**.
-3. Salin seluruh isi file [`gas/Code.gs`](gas/Code.gs) ke editor `Code.gs` lalu simpan (**Ctrl+S**).
-4. Klik **Deploy → New deployment**:
+1. Create a new blank **Google Sheet** in Google Drive (the `Users`, `Meta`, and `Entries` tabs are created automatically on first sync).
+2. Open **Extensions → Apps Script**.
+3. Copy the entire contents of [`gas/Code.gs`](gas/Code.gs) into `Code.gs` and save (**Ctrl+S**).
+4. Click **Deploy → New deployment**:
    - **Select type:** `Web app`
    - **Execute as:** `Me`
    - **Who has access:** `Anyone`
-5. Klik **Deploy**, izinkan akses Google, lalu salin **Web App URL** (berakhiran `/exec`).
-6. Pasang URL tersebut melalui Environment Variable `VITE_GAS_URL` di Vercel (atau di file `.env` lokal / `DEFAULT_GAS_URL` di `src/utils/storage.ts`).
+5. Click **Deploy**, authorize the script, and copy the **Web App URL** (ending in `/exec`).
+6. Set that URL via the `VITE_GAS_URL` environment variable in Vercel (or in your local `.env` / `DEFAULT_GAS_URL` in `src/utils/storage.ts`).
 
-> **Saat memperbarui kode `Code.gs` di kemudian hari:** gunakan **Deploy → Manage deployments → Edit (ikon pensil) → Version: New version → Deploy** agar URL `/exec` tetap sama.
+> **Updating `Code.gs` later:** Use **Deploy → Manage deployments → Edit (pencil icon) → Version: New version → Deploy** so your `/exec` URL stays unchanged.
 >
-> **Reset PIN pengguna (Admin):** jika ada pengguna yang lupa PIN, buka editor Apps Script lalu jalankan `resetUserPin('namauser', '1234')`. Data catatan tidak akan terhapus.
+> **Resetting a forgotten user PIN (Sheet Owner):** Open the Apps Script editor and run `resetUserPin('username', '1234')` (or use the `Admin Catatan → Reset PIN Pengguna...` menu in Google Sheets). The user's notes remain intact.
 
 ---
 
-## Menjalankan Secara Lokal
+## Running Locally
 
-### Prasyarat
-- Node.js v18+ dan npm
+### Prerequisites
+- Node.js v18+ and npm
 
-### Langkah-langkah
+### Steps
 ```bash
-# 1. Clone repositori
+# 1. Clone the repository
 git clone https://github.com/kid2dtu/note-pwa.git
 cd note-pwa
 
-# 2. Instal dependensi (100% lokal, tanpa CDN)
+# 2. Install dependencies (100% local, zero CDNs)
 npm install
 
-# 3. (Opsional) Salin contoh env bila ingin memakai URL GAS sendiri
+# 3. (Optional) Copy env example if pointing to your own GAS URL
 cp .env.example .env
 
-# 4. Jalankan server development
+# 4. Start the development server
 npm run dev
 ```
 
-Untuk membangun versi produksi & menguji PWA Service Worker secara lokal:
+To create a production build and preview the PWA Service Worker locally:
 ```bash
 npm run build
 npm run preview
@@ -145,71 +169,72 @@ npm run preview
 
 ---
 
-## Deploy ke Vercel lewat GitHub
+## Deploying to Vercel via GitHub
 
-1. Fork atau push repositori ini ke akun GitHub Anda.
-2. Masuk ke [Vercel](https://vercel.com) → **Add New → Project** → impor repositori ini.
-3. Pengaturan build terdeteksi otomatis:
+1. Fork or push this repository to your GitHub account.
+2. Go to [Vercel](https://vercel.com) → **Add New → Project** → import the repository.
+3. Build settings are auto-detected:
    - **Framework Preset:** `Vite`
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
-4. *(Disarankan untuk repo publik)* Tambahkan Environment Variable di Vercel:
+4. *(Recommended for public repos)* Add an Environment Variable in Vercel:
    - Key: `VITE_GAS_URL`
    - Value: `https://script.google.com/macros/s/<SCRIPT_ID>/exec`
-5. Klik **Deploy**. File [`vercel.json`](vercel.json) sudah mengatur `Cache-Control: no-cache` pada `/sw.js` agar pembaruan PWA cepat masuk ke HP pengguna tanpa perlu instal ulang.
+5. Click **Deploy**. [`vercel.json`](vercel.json) configures `Cache-Control: no-cache` on `/sw.js` so PWA updates propagate quickly to installed mobile apps without reinstalling.
 
 ---
 
-## Struktur Proyek
+## Project Structure
 
 ```text
 ├── gas/
-│   └── Code.gs                 # Backend Google Apps Script (Multi-User + SHA-256 PIN)
+│   └── Code.gs                 # Google Apps Script backend (Multi-User + SHA-256 PINs)
 ├── public/
-│   ├── apple-touch-icon.png    # Ikon iOS 180x180
-│   ├── pwa-192x192.png         # Ikon PWA 192x192
-│   └── pwa-512x512.png         # Ikon PWA 512x512
+│   ├── apple-touch-icon.png    # iOS 180x180 icon
+│   ├── pwa-192x192.png         # PWA 192x192 icon
+│   └── pwa-512x512.png         # PWA 512x512 icon
 ├── scripts/
-│   └── generate-icons.mjs      # Skrip Node murni pembuat ikon PNG
+│   └── generate-icons.mjs      # Pure Node.js PNG icon generator
 ├── src/
 │   ├── components/
-│   │   ├── CellToolbar.tsx     # Bar sel aktif: alamat sel, formula fx, 8 warna, chip rumus
-│   │   ├── CloudModal.tsx      # Modal akun aktif, sinkron manual, ubah PIN, logout
-│   │   ├── ConfirmModal.tsx    # Modal konfirmasi hapus/timpa/restore
-│   │   ├── DatePickerModal.tsx # Kalender mini dengan indikator titik catatan
-│   │   ├── ExportModal.tsx     # Menu ekspor Excel/PDF/CSV, share WA, backup/restore JSON
-│   │   ├── LoginScreen.tsx     # Layar Masuk / Daftar Akun Baru pertama kali
-│   │   ├── NoteTable.tsx       # Tabel dual-sticky, geser baris/kolom, auto-save
-│   │   ├── Toast.tsx           # Notifikasi status singkat
-│   │   └── TopBar.tsx          # Bar atas: akun/status Cloud, gembok, navigasi tanggal
+│   │   ├── CellToolbar.tsx     # Active cell bar (fx, operators, 123/ABC, colors) & Multi-Select
+│   │   ├── CloudModal.tsx      # Account modal, theme selector, manual sync, change PIN, logout
+│   │   ├── ConfirmModal.tsx    # Reusable confirmation dialog (delete/overwrite/restore/logout)
+│   │   ├── DatePickerModal.tsx # Mini calendar with filled-date dot indicators
+│   │   ├── ExportModal.tsx     # Excel/PDF/CSV export, WhatsApp share, JSON backup/restore
+│   │   ├── LoginScreen.tsx     # First-time Login / Register screen
+│   │   ├── NoteTable.tsx       # Dual-sticky table, auto-fit widths, reorder, multi-select
+│   │   ├── Toast.tsx           # Status toast notifications with one-tap Undo action
+│   │   └── TopBar.tsx          # Sticky top bar: Cloud status, theme, Undo, lock, date controls
 │   ├── utils/
-│   │   ├── cloudSync.ts        # Klien fetch anti-CORS GAS & logika merge per timestamp
-│   │   ├── date.ts             # Utilitas tanggal & format bahasa Indonesia
-│   │   ├── exportUtils.ts      # Ekspor Excel/PDF/CSV (lazy-loaded), WA & JSON
-│   │   ├── formula.ts          # Parser & evaluator rumus spreadsheet (tanpa eval)
-│   │   └── storage.ts          # Penyimpanan 2-laci localStorage & konfigurasi sesi
-│   ├── App.tsx                 # Orkestrasi utama, autentikasi & auto-sync dua arah
-│   ├── index.css               # Tailwind CSS v4 & optimasi sentuh mobile
-│   ├── main.tsx                # Entry point & registrasi PWA Service Worker
-│   └── types.ts                # Definisi tipe TypeScript
-├── index.html                  # Bebas CDN eksternal
-├── vercel.json                 # Header no-cache untuk /sw.js
-└── vite.config.ts              # Konfigurasi Vite + Tailwind + vite-plugin-pwa
+│   │   ├── cloudSync.ts        # Anti-CORS GAS client & timestamp-based merge logic
+│   │   ├── date.ts             # Local date helpers & Indonesian date formatting
+│   │   ├── exportUtils.ts      # Lazy-loaded Excel/PDF/CSV exporters, WhatsApp & JSON backup
+│   │   ├── formula.ts          # Safe spreadsheet formula parser & evaluator (no eval)
+│   │   ├── storage.ts          # 2-drawer localStorage persistence & session helpers
+│   │   └── theme.ts            # Light / Dark / System theme manager
+│   ├── App.tsx                 # Main orchestrator: auth, Undo history & two-way auto-sync
+│   ├── index.css               # Tailwind CSS v4 (dark variant) & mobile touch optimizations
+│   ├── main.tsx                # Entry point & PWA Service Worker registration
+│   └── types.ts                # TypeScript type definitions
+├── index.html                  # Zero external CDNs + anti-flash theme script
+├── vercel.json                 # SPA rewrites & no-cache header for /sw.js
+└── vite.config.ts              # Vite + Tailwind + vite-plugin-pwa configuration
 ```
 
 ---
 
-## Teknologi yang Digunakan
+## Tech Stack
 
 - **Frontend:** Vite, React, TypeScript, Tailwind CSS v4
-- **Ikon:** `lucide-react`
-- **Ekspor Dokumen (Client-Side & Lazy-Loaded):** `xlsx` (SheetJS), `jspdf`, `jspdf-autotable`
-- **PWA & Offline:** `vite-plugin-pwa` (Workbox)
-- **Backend Cloud (Gratis & Opsional):** Google Sheets + Google Apps Script
+- **Icons:** `lucide-react`
+- **Client-Side Document Export (Lazy-Loaded):** `xlsx` (SheetJS), `jspdf`, `jspdf-autotable`
+- **PWA & Offline Caching:** `vite-plugin-pwa` (Workbox)
+- **Cloud Backend (Free & Optional):** Google Sheets + Google Apps Script
 
-## Keamanan & Privasi
+## Security & Privacy
 
-- **Nol CDN Eksternal:** Seluruh skrip, gaya, dan pustaka dibundel lokal agar aman dan 100% jalan saat offline.
-- **PIN Ter-hash:** PIN tidak pernah disimpan dalam bentuk teks biasa di Google Sheets — server menyimpannya sebagai hash `SHA-256` dengan *salt* acak per pengguna.
-- **Isolasi Multi-User:** Setiap permintaan Cloud selalu memverifikasi pasangan `username + PIN` dan hanya membaca/menulis baris milik akun tersebut.
-- **Bebas Evaluasi Kode Berbahaya:** Engine rumus spreadsheet memakai parser ekspresi sendiri tanpa `eval()` atau `new Function()`.
+- **Zero External CDNs:** All scripts, styles, and libraries are bundled locally for security and 100% offline reliability.
+- **Hashed PINs:** PINs are never stored in plain text in Google Sheets — the backend stores a salted `SHA-256` hash per user.
+- **Multi-User Isolation:** Every Cloud request verifies the `username + PIN` pair and only reads/writes rows belonging to that account.
+- **No Arbitrary Code Execution:** The spreadsheet formula engine uses a dedicated expression parser without `eval()` or `new Function()`.
