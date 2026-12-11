@@ -249,10 +249,73 @@ export function savePendingSyncToStorage(pending: PendingSync): boolean {
   return safeSetItem(STORAGE_KEYS.PENDING_SYNC, JSON.stringify(pending));
 }
 
+const HEX_COLOR_TARGETS: Array<{ id: string; rgb: [number, number, number] }> = [
+  { id: 'yellow', rgb: [254, 243, 199] },
+  { id: 'green', rgb: [209, 250, 229] },
+  { id: 'blue', rgb: [224, 242, 254] },
+  { id: 'red', rgb: [255, 228, 230] },
+  { id: 'purple', rgb: [237, 233, 254] },
+  { id: 'orange', rgb: [255, 237, 213] },
+  { id: 'gray', rgb: [226, 232, 240] },
+];
+
+const VALID_PRESET_IDS = new Set(HEX_COLOR_TARGETS.map((c) => c.id));
+
+function mapExternalColorToPreset(rawColor: string): string {
+  const trimmed = rawColor.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (VALID_PRESET_IDS.has(lower)) return lower;
+  if (lower === 'transparent' || lower === 'none' || lower === '#fff' || lower === '#ffffff') {
+    return '';
+  }
+
+  let hex = lower.startsWith('#') ? lower.slice(1) : '';
+  if (hex.length === 3) {
+    hex = hex
+      .split('')
+      .map((ch) => ch + ch)
+      .join('');
+  }
+  if (!/^[0-9a-f]{6}$/.test(hex)) return '';
+
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+
+  // Abaikan putih murni / hampir putih
+  if (r >= 250 && g >= 250 && b >= 250) return '';
+
+  let bestId = 'gray';
+  let bestDist = Infinity;
+  for (const target of HEX_COLOR_TARGETS) {
+    const dr = r - target.rgb[0];
+    const dg = g - target.rgb[1];
+    const db = b - target.rgb[2];
+    const dist = dr * dr + dg * dg + db * db;
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestId = target.id;
+    }
+  }
+  return bestId;
+}
+
 export function validateBackupPayload(data: unknown): BackupPayload | null {
   if (!data || typeof data !== 'object') return null;
-  const obj = data as Partial<BackupPayload>;
-  if (!isValidTemplate(obj.template)) return null;
+  const obj = data as Partial<BackupPayload> & {
+    columns?: unknown;
+    rows?: unknown;
+    cellColors?: Record<string, Record<string, unknown>>;
+  };
+
+  // Mendukung format native ({ template: { columns, rows }, entries })
+  // DAN format lama/note-apk ({ columns, rows, entries, cellColors })
+  const candidateTemplate = obj.template ?? {
+    columns: obj.columns,
+    rows: obj.rows,
+  };
+  if (!isValidTemplate(candidateTemplate)) return null;
   if (!obj.entries || typeof obj.entries !== 'object' || Array.isArray(obj.entries)) return null;
 
   const now = Date.now();
@@ -266,6 +329,8 @@ export function validateBackupPayload(data: unknown): BackupPayload | null {
     for (const [k, v] of Object.entries(rawRow)) {
       if (typeof v === 'string') {
         cleanRow[k] = v;
+      } else if (typeof v === 'number' && Number.isFinite(v)) {
+        cleanRow[k] = String(v);
       }
     }
     entries[date] = cleanRow;
@@ -273,10 +338,29 @@ export function validateBackupPayload(data: unknown): BackupPayload | null {
     entriesUpdatedAt[date] = typeof rawTs === 'number' && Number.isFinite(rawTs) ? rawTs : now;
   }
 
+  // Konversi otomatis cellColors ({ "YYYY-MM-DD": { "rowId__colId": "#HEX" } }) ke format __bg__
+  if (obj.cellColors && typeof obj.cellColors === 'object' && !Array.isArray(obj.cellColors)) {
+    for (const [date, colorMap] of Object.entries(obj.cellColors)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      if (!colorMap || typeof colorMap !== 'object' || Array.isArray(colorMap)) continue;
+      if (!entries[date]) {
+        entries[date] = {};
+        entriesUpdatedAt[date] = now;
+      }
+      for (const [cellKey, rawColor] of Object.entries(colorMap)) {
+        if (typeof rawColor !== 'string') continue;
+        const presetId = mapExternalColorToPreset(rawColor);
+        if (presetId) {
+          entries[date][`__bg__${cellKey}`] = presetId;
+        }
+      }
+    }
+  }
+
   return {
     version: typeof obj.version === 'number' ? obj.version : 1,
     exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
-    template: obj.template,
+    template: candidateTemplate,
     templateUpdatedAt:
       typeof obj.templateUpdatedAt === 'number' && Number.isFinite(obj.templateUpdatedAt)
         ? obj.templateUpdatedAt
